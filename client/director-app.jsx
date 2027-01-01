@@ -283,7 +283,14 @@ function DirectorApp() {
           </div>
         </div>
       </header>
-      <main className="app-shell">{user ? <React.Fragment><Meets /><ShareList user={user} /><Profile key={user.id} user={user} /><DeleteAccount /></React.Fragment> : <SignIn />}<SiteFooter /></main>
+      <main className="app-shell">{user ? <React.Fragment>{user.admin && (
+        <section className="dir-card" aria-labelledby="dir-admin-title">
+          <div className="dir-card-head">
+            <h2 className="dir-h" id="dir-admin-title">Site admin</h2>
+            <a className="btn btn-outline btn-sm" href="admin.html">Manage directors and meets</a>
+          </div>
+        </section>
+      )}<Meets /><ShareList user={user} /><Profile key={user.id} user={user} /><DeleteAccount /></React.Fragment> : <SignIn />}<SiteFooter /></main>
     </div>
   );
 }

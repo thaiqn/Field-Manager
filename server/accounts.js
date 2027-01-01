@@ -26,7 +26,7 @@ function profile(p) {
   for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
   return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null };
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }) };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -43,7 +43,7 @@ export class Accounts {
     if (!m) return null;
     const [id, exp, sig] = m[1].split('.');
     const u = this.storage.users().find(x => x.id === id);
-    return u && Number(exp) > Date.now() && same(sig, this.sign('user:' + id + '.' + exp + ':' + u.hash)) ? u : null;
+    return u && !u.banned && Number(exp) > Date.now() && same(sig, this.sign('user:' + id + '.' + exp + ':' + u.hash)) ? u : null;
   }
   cookie(value) {
     return `fel_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? SESSION_DAYS * 86400 : 0}` + (process.env.FLY_APP_NAME ? '; Secure' : '');
@@ -68,11 +68,19 @@ export class Accounts {
     const u = this.storage.users().find(x => x.email === clean(email, 200).toLowerCase());
     const { hash } = await hashPassword(String(password ?? '').slice(0, 200), u ? u.salt : '00'); // same work either way
     if (!u || !same(hash, u.hash)) throw new OpError('That email and password don’t match an account.', 401);
+    if (u.banned) throw new OpError('This account has been turned off by the site admin.', 403);
     return u;
   }
   async checkPassword(u, password) {
     const { hash } = await hashPassword(String(password ?? '').slice(0, 200), u.salt);
     if (!same(hash, u.hash)) throw new OpError('That password is not right.', 403);
+  }
+  // Ends every sign-in and stops new ones. Unbanning needs the person to sign in again.
+  ban(id, on) {
+    const u = this.storage.users().find(x => x.id === id);
+    if (!u) throw new OpError('That account no longer exists.', 404);
+    if (u.admin) throw new OpError('Site admins can’t be banned.', 403);
+    this.storage.saveUsers(this.storage.users().map(x => (x.id === id ? { ...x, banned: on ? x.banned || Date.now() : null } : x)));
   }
   deleteUser(id) { this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
   // A director's public list of meets has its own random address, made when they choose to share it.
@@ -80,7 +88,7 @@ export class Accounts {
     this.storage.saveUsers(this.storage.users().map(u => (u.id !== id ? u : { ...u, listId: on ? u.listId || crypto.randomBytes(6).toString('hex') : null })));
     return this.storage.users().find(u => u.id === id);
   }
-  listOwner(listId) { return this.storage.users().find(u => u.listId && u.listId === listId); }
+  listOwner(listId) { return this.storage.users().find(u => u.listId && u.listId === listId && !u.banned); }
   updateProfile(id, p) {
     const name = clean(p.name, 80);
     if (!name) throw new OpError('Enter your name.');

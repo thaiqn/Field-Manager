@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
+import { execFileSync } from 'node:child_process';
 import { createServer } from '../server/index.js';
 import { applyOp, blankMeet } from '../shared/ops.js';
 import { rank } from '../client/suggest.js';
@@ -263,4 +264,46 @@ test('a school can have up to two colors', () => {
   set({ hex: '#111111', hex2: '#FFCC00' });
   assert.deepEqual(set({ hex: null }), [undefined, undefined]);
   assert.throws(() => set({ hex: '#111111', hex2: 'red;x' }));
+});
+
+test('site admin: only the server script makes one; bans sign out and lock meets; any meet can be deleted', async () => {
+  const a = await start(), m = await withMeet(a);
+  const boss = await a.signUp('boss@example.com');
+  const script = (...args) => execFileSync(process.execPath, ['server/make-admin.js', ...args], { env: { ...process.env, DATA_DIR: a.dataDir }, stdio: 'pipe' }).toString();
+  const users = async () => (await a.call('/admin', undefined, boss)).body.users;
+  const tries = [['/admin', undefined], ['/admin/ban', { user: 'x', on: true }], ['/admin/delete-meet', { meet: m.id }]];
+  for (const [p, b] of tries) { assert.equal((await a.call(p, b)).status, 401); assert.equal((await a.call(p, b, m.director)).status, 403); }
+  // Nothing sent by a page can set the admin or banned flags.
+  const sneaky = { name: 'B', school: 'S', city: 'C', state: 'CA', admin: true, banned: 1 };
+  assert.ok(!(await a.call('/profile', sneaky, boss)).body.user.admin);
+  assert.ok(!(await a.call('/signup', { ...sneaky, email: 'sneak@example.com', password: 'long-enough' })).body.user.admin);
+  assert.equal((await a.call('/admin', undefined, boss)).status, 403);
+  assert.throws(() => script('nobody@example.com'));
+  script('boss@example.com');
+  assert.equal((await a.call('/me', undefined, boss)).body.user.admin, true);
+  assert.ok(!JSON.stringify((await a.call('/admin', undefined, boss)).body).match(/hash|salt|"code"/));
+
+  const coach = (await users()).find(u => u.email === 'coach@example.com'), me = (await users()).find(u => u.admin);
+  const { listId } = (await a.call('/my-list', { on: true }, m.director)).body.user;
+  assert.equal((await a.call('/admin/ban', { user: me.id, on: true }, boss)).status, 403);
+  assert.equal((await a.call('/admin/ban', { user: coach.id, on: true }, boss)).status, 200);
+  assert.equal((await a.call('/me', undefined, m.director)).body.user, null);
+  const signIn = () => a.call('/signin', { email: 'coach@example.com', password: 'long-enough' });
+  assert.equal((await signIn()).status, 403);
+  assert.equal((await a.call('/signin', { email: 'coach@example.com', password: 'wrong-one' })).status, 401); // doesn't reveal the ban
+  assert.equal((await a.call('/lists/' + listId)).status, 404);
+  assert.equal((await a.op(m.id, 'recordMark', m.mark(9), m.official)).status, 401);
+  assert.equal((await a.call('/unlock', { code: m.code })).status, 404);
+  assert.equal((await a.call('/meets/' + m.id)).status, 200);
+  await a.call('/admin/ban', { user: coach.id, on: false }, boss);
+  const back = await signIn();
+  assert.equal(back.status, 200); assert.equal(back.body.owned[0].id, m.id);
+
+  const left = (await a.call('/admin/delete-meet', { meet: m.id }, boss)).body;
+  assert.equal(left.meets.length, 0);
+  assert.equal((await a.call('/meets/' + m.id)).status, 404);
+  assert.ok(!allData(a.dataDir).includes('Shot Athlete'));
+  script('boss@example.com', 'remove');
+  assert.equal((await a.call('/admin', undefined, boss)).status, 403);
+  await a.stop();
 });

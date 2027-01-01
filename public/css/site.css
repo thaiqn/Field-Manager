@@ -92,3 +92,12 @@
 .cp-btn:focus-visible, .cp-preset:focus-visible, .cp-area:focus-visible, .setup-card .cp-hue:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .school-preview .team-flag { width: 9px; height: 9px; padding: 0; margin-right: 5px; border-radius: 2px; vertical-align: 0; }
 @media (max-width: 599px) { .school-preview { flex-wrap: wrap; } .school-preview > span { max-width: 100%; } .lock-banner { flex-wrap: wrap; } }
+
+/* Site admin */
+.ad-search { margin-top: 32px; }
+.ad-search input { width: 100%; min-height: 48px; font-size: 16px; color: inherit; }
+.ad-msg { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
+.ad-msg:empty { display: none; }
+.ad-banned { padding: 2px 8px; border-radius: 4px; background: #c62828; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.dir-meet .btn.is-armed { background: #c62828; border-color: #c62828; color: #fff; white-space: normal; height: auto; max-width: 260px; }
+.dir-meet-id { min-width: 0; overflow-wrap: anywhere; }

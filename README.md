@@ -29,6 +29,7 @@ Useful commands:
 
     fly ssh console -C "tar czf /tmp/backup.tgz -C /app data" && fly ssh sftp get /tmp/backup.tgz
     fly ssh console -C "node server/reset-password.js someone@example.com"
+    fly ssh console -C "node server/make-admin.js someone@example.com"   # add: remove, to undo
     fly ssh console -C "node server/give-meet.js m-123 someone@example.com" && fly apps restart field-manager-nocyna
 
 ## Good to know
@@ -37,6 +38,7 @@ Useful commands:
 - Pages load only from this site (see the Content-Security-Policy in `server/index.js`). Fonts are in `public/fonts/`.
 - "Show initials only" and "Hide name" erase names from storage. Only the meet's director can use them.
 - Anyone who can open the site can create a director account. Directors can change only their own meets.
+- Site admins get `/admin.html`, where they can ban directors and delete any meet. Only `server/make-admin.js` makes one.
 - Passwords are reset only with the command above. The app sends no email.
 - A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.
 

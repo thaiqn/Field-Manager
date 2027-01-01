@@ -115,6 +115,38 @@ export async function createServer({ dataDir, demo = false }) {
     res.set('Set-Cookie', accounts.cookie('')).json(me(null));
   });
 
+  // ── Site admin: server/make-admin.js is the only way to become one ──
+  const needAdmin = req => { const u = needUser(req); if (!u.admin) throw new OpError('Only a site admin can do that.', 403); return u; };
+  const adminView = () => {
+    const recs = [...meets.values()].sort((a, b) => b.createdAt - a.createdAt);
+    return {
+      users: accounts.storage.users().map(u => ({
+        id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, createdAt: u.createdAt,
+        admin: !!u.admin, banned: u.banned || null, meets: recs.filter(r => r.ownerId === u.id).length,
+      })).sort((a, b) => b.createdAt - a.createdAt),
+      meets: recs.map(r => ({
+        id: r.state.meet.id, name: r.state.meet.name, venue: r.state.meet.venue, date: r.state.meet.date, ownerId: r.ownerId, createdAt: r.createdAt,
+        events: r.state.events.length, athletes: r.state.events.reduce((n, e) => n + e.flights.reduce((k, f) => k + f.athletes.length, 0), 0),
+      })),
+    };
+  };
+  app.get('/api/admin', (req, res) => { needAdmin(req); res.json(adminView()); });
+  app.post('/api/admin/ban', (req, res) => {
+    needAdmin(req);
+    const { user: id, on } = req.body || {};
+    if (typeof on !== 'boolean') throw new OpError('Choose ban or unban.');
+    accounts.ban(id, on);
+    // They know their meets' codes, so those stop working too.
+    if (on) for (const rec of [...meets.values()]) if (rec.ownerId === id) commit({ ...rec, code: newCode() });
+    res.json(adminView());
+  });
+  app.post('/api/admin/delete-meet', (req, res) => {
+    needAdmin(req);
+    const id = (req.body || {}).meet;
+    find(id); eraseMeet(id);
+    res.json(adminView());
+  });
+
   // ── Meets: reading is open to everyone and never includes a code ──
   app.get('/api/meets', (req, res) => {
     res.json([...meets.values()].sort((a, b) => a.createdAt - b.createdAt).map(r => summarize(r.state)));

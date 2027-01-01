@@ -247,6 +247,23 @@ function AppTop({ kicker, live, meet, children, after }) {
     </header>
   );
 }
+// Tap once to arm, tap again within 5 seconds to do it. Used instead of pop-up confirmations.
+function ConfirmButton({ className, armedLabel, onConfirm, disabled, children, ...rest }) {
+  const [armed, setArmed] = React.useState(false);
+  React.useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 5000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button
+      type="button" {...rest} disabled={disabled} className={className + (armed ? ' is-armed' : '')} aria-live="polite"
+      onClick={() => { if (armed) { setArmed(false); onConfirm(); } else setArmed(true); }}
+      onBlur={() => setArmed(false)}
+    >{armed ? armedLabel : children}</button>
+  );
+}
+
 function SegUnits({ units, onChange, light }) {
   return (
     <div className={'seg' + (light ? ' seg-light' : '')} role="group" aria-label="Units">
@@ -888,7 +905,7 @@ function VertBoard({ event, flight, units, lastChange, showHero, view: viewProp,
 
 export {
   useMeetState, useUnits, flightStatus, eventStatus, horizQueue, athleteById,
-  SiteFooter, PLACE_LABELS, useDirector, DirectorLink, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
+  SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, DirectorLink, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
   AppTop, ThemeToggle, SegUnits, Chips, Badge, Badges, attInfo, bestIdxOf, HeroCard, HorizBoard, VertBoard,
   useJustIn, JustInBar, justInWhat, LINGER_MS, finalsFlight, eventFlights, finalistIds, teamColor, TeamName, TeamFlag, readableOn, TEAM_BG, contrast, hexToRgb, upcomingAthletes, combineFlights, canCombine, BOARD_SORTS, ordinal,
 };

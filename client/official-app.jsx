@@ -9,30 +9,13 @@ import { ColorButtons } from './color-picker.jsx';
 import { store as S, boot } from './store.js';
 import { hytek } from './hytek-export.js';
 import {
-  SiteFooter, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, eventFlights, finalsFlight,
+  SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, eventFlights, finalsFlight,
   HorizBoard, VertBoard, flightStatus, eventStatus, horizQueue, athleteById,
 } from './shared-ui.jsx';
 
 // ── Horizontal entry pad ────────────────────────────────────────
 // Typical mark = 2 taps: inches, then Save (feet is pre-picked from the athlete's best/seed).
 const FRACS = [[0, '0'], [0.25, '¼'], [0.5, '½'], [0.75, '¾']];
-// Tap once to arm, tap again within 5 seconds to do it. Used instead of pop-up confirmations.
-function ConfirmButton({ className, armedLabel, onConfirm, disabled, children, ...rest }) {
-  const [armed, setArmed] = React.useState(false);
-  React.useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 5000);
-    return () => clearTimeout(t);
-  }, [armed]);
-  return (
-    <button
-      type="button" {...rest} disabled={disabled} className={className + (armed ? ' is-armed' : '')} aria-live="polite"
-      onClick={() => { if (armed) { setArmed(false); onConfirm(); } else setArmed(true); }}
-      onBlur={() => setArmed(false)}
-    >{armed ? armedLabel : children}</button>
-  );
-}
-
 function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
   const athlete = athleteById(flight, target.athleteId);
   const existing = (flight.marks[target.athleteId] || [])[target.round];
