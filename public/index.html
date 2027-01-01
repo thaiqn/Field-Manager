@@ -3,32 +3,154 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Field Events Live</title>
-<meta name="description" content="Field Events Live — live field-event scoring and results.">
+<title>Field Events Live: live scoring and results for jumps and throws</title>
+<meta name="description" content="Officials score field events on a phone. Everyone else sees the ranking change right away. No account needed to watch.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181818'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.5' fill='%23FDB814'/%3E%3Crect x='6' y='9' width='12' height='5' rx='1.5' fill='%230022FF'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap">
 <script src="./theme.js"></script>
-<script type="module" src="./js/home.js"></script>
+<script type="module" src="./js/landing.js"></script>
 <link rel="stylesheet" href="./css/home.css">
+<link rel="stylesheet" href="./css/landing.css">
 </head>
-<body>
-<div class="home-hero" data-screen-label="Home">
-  <div class="wrap-narrow">
-    <div class="hero-bar">
-      <div class="hero-kicker">Field events · Live results</div>
-      <span class="hero-links"><span data-director-slot="signin"></span><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark mode">Dark</button></span>
-    </div>
-    <h1 class="hero-title">Every mark, <em>the moment</em> it lands.</h1>
-    <p class="hero-dek">Officials score from the pit on a phone. Spectators watch ranks move in real time. Long jump, triple jump, shot put, and high jump — one meet, two views.</p>
+<body class="landing">
+<a class="skip" href="#main">Skip to content</a>
+<header class="lp-nav">
+  <div class="lp-wrap lp-nav-in">
+    <a class="lp-logo" href="#main" aria-label="Field Events Live, top of page">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#181818"/><rect x="6" y="19" width="20" height="5" rx="1.5" fill="#FDB814"/><rect x="6" y="9" width="12" height="5" rx="1.5" fill="#5C77FF"/></svg>
+      Field Events Live
+    </a>
+    <nav class="lp-links" aria-label="On this page">
+      <a href="#how">How it works</a><a href="#rules">Scoring rules</a><a href="#questions">Questions</a>
+    </nav>
+    <span class="hero-links"><span data-director-slot="signin"></span><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark mode">Dark</button></span>
   </div>
-</div>
-<div class="wrap-narrow">
-  <nav class="home-actions" aria-label="Choose a view">
-    <a class="home-action home-action-score" href="scoring.html#access" onclick="try{localStorage.setItem('fel-open-access',Date.now())}catch(e){}">Scoring</a>
-    <a class="home-action home-action-live" href="results.html">Live results</a>
-  </nav>
-</div>
+</header>
+
+<main id="main" data-screen-label="Home">
+  <section class="lp-hero">
+    <div class="lp-wrap">
+      <p class="lp-now" id="live-now" aria-live="polite">Live results for jumps and throws</p>
+      <h1>Every mark, <span>the moment it&nbsp;lands.</span></h1>
+      <div class="lp-lead">
+      <p class="lp-dek">Officials score each attempt on a phone at the pit. Parents, coaches and athletes see the ranking change right away.</p>
+      <div class="lp-cta">
+        <a class="lp-btn lp-btn-main" href="results.html">Watch live results</a>
+        <a class="lp-btn" href="scoring.html#access" data-score>Score a meet</a>
+      </div>
+      </div>
+    </div>
+    <div class="lp-stage">
+      <div class="lp-wrap lp-stage-in">
+        <figure class="lp-screen">
+          <img class="on-light" src="./img/display-light.webp" width="1600" height="900" alt="The big-screen view: the athlete up now with their attempts, who is on deck and on hold, and the standings.">
+          <img class="on-dark" src="./img/display-dark.webp" width="1600" height="900" loading="lazy" alt="The big-screen view: the athlete up now with their attempts, who is on deck and on hold, and the standings.">
+        </figure>
+        <figure class="lp-phone">
+          <img class="on-light" src="./img/pad-light.webp" width="780" height="1060" alt="The scoring pad on a phone, with large keys for feet, inches and quarter inches, and buttons for foul, pass and save.">
+          <img class="on-dark" src="./img/pad-dark.webp" width="780" height="1060" loading="lazy" alt="The scoring pad on a phone, with large keys for feet, inches and quarter inches, and buttons for foul, pass and save.">
+        </figure>
+        <p class="lp-note">Screens show a sample meet.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="lp-sec lp-wrap" aria-labelledby="ways-t">
+    <h2 id="ways-t">Pick your way in</h2>
+    <div class="lp-ways">
+      <div><h3>Watching</h3><p>Nothing to install and no account. Open the meet and follow every attempt.</p><a href="results.html">Live results</a></div>
+      <div><h3>Scoring</h3><p>Type the code from your meet director, pick your event and start entering marks.</p><a href="scoring.html#access" data-score>Enter a meet code</a></div>
+      <div><h3>Running the meet</h3><p>Create the meet, add your athletes and hand the code to your officials.</p><a href="create-meet.html">Create a meet</a></div>
+    </div>
+  </section>
+
+  <section class="lp-sec lp-tint" id="how" aria-labelledby="how-t">
+    <div class="lp-wrap">
+      <h2 id="how-t">How a meet runs</h2>
+      <ol class="lp-steps">
+        <li>
+          <div class="lp-vis lp-vis-ev" aria-hidden="true"><span class="on">Long Jump</span><span class="on">High Jump</span><span>Triple Jump</span><span class="on">Shot Put</span><span>Discus</span><span>Pole Vault</span></div>
+          <h3>Create the meet</h3><p>Name it, choose the events and add athletes to each flight.</p>
+        </li>
+        <li>
+          <div class="lp-vis lp-vis-code" aria-hidden="true"><b>M</b><b>H</b><b>S</b><b>J</b><b>V</b><b>K</b></div>
+          <h3>Share the code</h3><p>Each meet has its own six-letter code. Only your officials need it.</p>
+        </li>
+        <li>
+          <div class="lp-vis lp-vis-rank" aria-hidden="true"><span><i>1</i>Patel<b>17-08.25</b></span><span class="up"><i>2</i>Lee<b>16-11.50</b></span><span><i>3</i>Alvarez<b>16-10.00</b></span></div>
+          <h3>Score each attempt</h3><p>Save a mark and the ranking updates on every open screen. Nobody has to refresh.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="lp-sec lp-wrap lp-row" aria-labelledby="pit-t">
+    <div class="lp-copy">
+      <h2 id="pit-t">Made for the pit</h2>
+      <p>One thumb, bright sun, next athlete already on the runway.</p>
+      <ul>
+        <li><strong>Big keys.</strong> Tap feet, inches and quarters, then save. Foul and pass are one tap.</li>
+        <li><strong>Keeps going without a signal.</strong> Marks stay on the phone and send themselves when it reconnects.</li>
+        <li><strong>Easy to fix.</strong> Undo the last entry, or open any earlier attempt and correct it.</li>
+      </ul>
+    </div>
+    <figure class="lp-shot lp-shot-blue">
+      <img class="on-light" src="./img/pad-light.webp" width="780" height="1060" loading="lazy" alt="Scoring pad with 15 feet 4 inches entered and ready to save.">
+      <img class="on-dark" src="./img/pad-dark.webp" width="780" height="1060" loading="lazy" alt="Scoring pad with 15 feet 4 inches entered and ready to save.">
+    </figure>
+  </section>
+
+  <section class="lp-sec lp-wrap lp-row lp-row-flip" aria-labelledby="stands-t">
+    <div class="lp-copy">
+      <h2 id="stands-t">Made for the stands</h2>
+      <p>The long jump is on the far side of the track. Now you can still follow it.</p>
+      <ul>
+        <li><strong>Know who’s next.</strong> See who is up now, on deck and on hold.</li>
+        <li><strong>See what it means.</strong> The ranking moves with each mark, and everyone’s attempts are listed.</li>
+        <li><strong>Put it on a screen.</strong> The Display view fills a TV or projector and follows the live event.</li>
+      </ul>
+    </div>
+    <figure class="lp-shot lp-shot-gold">
+      <img class="on-light" src="./img/live-light.webp" width="780" height="1060" loading="lazy" alt="Live results on a phone: the athlete up now, then the ranking with each school’s name.">
+      <img class="on-dark" src="./img/live-dark.webp" width="780" height="1060" loading="lazy" alt="Live results on a phone: the athlete up now, then the ranking with each school’s name.">
+    </figure>
+  </section>
+
+  <section class="lp-sec lp-tint" id="rules" aria-labelledby="rules-t">
+    <div class="lp-wrap">
+      <h2 id="rules-t">It knows the rules</h2>
+      <dl class="lp-rules">
+        <div><dt>3 + 3 finals</dt><dd>Three attempts each, then the top finishers from every flight go to one final.</dd></div>
+        <div><dt>4 attempts</dt><dd>A simpler format for dual meets: everyone gets four and there are no finals.</dd></div>
+        <div><dt>5-alive</dt><dd>Keeps five jumpers active at a bar and brings in the next as each one finishes.</dd></div>
+        <div><dt>Tie-breaks</dt><dd>Next-best marks settle throws and jumps. Misses settle high jump and pole vault.</dd></div>
+        <div><dt>Feet or meters</dt><dd>Everyone can switch units on their own screen at any time.</dd></div>
+        <div><dt>Hy-Tek export</dt><dd>Download results as a file for Meet Manager when the event is over.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="lp-sec lp-wrap lp-faq" id="questions" aria-labelledby="faq-t">
+    <h2 id="faq-t">Questions</h2>
+    <div>
+      <details><summary>Do spectators need an account?</summary><p>No. Anyone can open <a href="results.html">Live results</a> in a phone or computer browser. Only meet directors have accounts.</p></details>
+      <details><summary>What if a phone loses its signal?</summary><p>The official keeps scoring. Each change is saved on that phone and sent when the connection comes back, as long as the page stays open or is opened again on the same phone.</p></details>
+      <details><summary>Who can change results?</summary><p>The meet’s director, and officials who have entered its code. The director can change the code at any time, which locks out anyone using the old one.</p></details>
+      <details><summary>Which events can I score?</summary><p>Long jump, triple jump, high jump, pole vault, shot put and discus. You can also add any other event measured by distance or bar height.</p></details>
+      <details><summary>Can results go into Meet Manager?</summary><p>Yes. Setup has an export that saves a semicolon-delimited file for Hy-Tek Meet Manager, and a copy button if the download is blocked.</p></details>
+    </div>
+  </section>
+
+  <section class="lp-end" aria-labelledby="end-t">
+    <div class="lp-wrap">
+      <h2 id="end-t">Set up your next meet</h2>
+      <p>Create a director account, add your events and share the code.</p>
+      <div class="lp-cta"><a class="lp-btn lp-btn-gold" href="create-meet.html">Create a meet</a><a class="lp-btn lp-btn-dark" href="results.html">Watch live results</a></div>
+    </div>
+  </section>
+</main>
+<footer class="lp-wrap lp-foot"><span>Field Events Live</span><a href="https://milpitasxctf.com">Milpitas Cross Country and Track &amp; Field</a></footer>
 </body>
 </html>
