@@ -1,6 +1,6 @@
 // Gives a meet to a director account, for example after its director deleted theirs.
 // Do this while nobody is scoring, then restart so the running server reads the change:
-//   fly ssh console -C "node server/give-meet.js m-123 someone@example.com"
+//   fly ssh console -C "node /app/server/give-meet.js m-123 someone@example.com"
 //   fly apps restart field-manager-nocyna
 import { Storage } from './storage.js';
 

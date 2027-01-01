@@ -28,9 +28,9 @@ Run exactly one Machine: two would each hold different results. The server refus
 Useful commands:
 
     fly ssh console -C "tar czf /tmp/backup.tgz -C /app data" && fly ssh sftp get /tmp/backup.tgz
-    fly ssh console -C "node server/reset-password.js someone@example.com"
-    fly ssh console -C "node server/make-admin.js someone@example.com"   # add: remove, to undo
-    fly ssh console -C "node server/give-meet.js m-123 someone@example.com" && fly apps restart field-manager-nocyna
+    fly ssh console -C "node /app/server/reset-password.js someone@example.com"
+    fly ssh console -C "node /app/server/make-admin.js someone@example.com"   # add: remove, to undo
+    fly ssh console -C "node /app/server/give-meet.js m-123 someone@example.com" && fly apps restart field-manager-nocyna
 
 ## Good to know
 

@@ -1,6 +1,6 @@
 // Makes an existing account a site admin, who can ban directors and delete any meet.
 // Needs server access on purpose: nobody can become an admin through the website, or by signing up with an email.
-// On Fly: fly ssh console -C "node server/make-admin.js someone@example.com"
+// On Fly: fly ssh console -C "node /app/server/make-admin.js someone@example.com"
 // To take it away, add "remove" after the email. Works right away, without a restart.
 import { Storage } from './storage.js';
 

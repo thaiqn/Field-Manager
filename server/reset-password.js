@@ -1,5 +1,5 @@
 // Sets a new random password for a director who forgot theirs.
-// On Fly: fly ssh console -C "node server/reset-password.js someone@example.com"
+// On Fly: fly ssh console -C "node /app/server/reset-password.js someone@example.com"
 import crypto from 'node:crypto';
 import { Storage } from './storage.js';
 import { hashPassword } from './accounts.js';
