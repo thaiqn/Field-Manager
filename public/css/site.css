@@ -253,3 +253,24 @@
 .pic-acts { display: flex; flex-wrap: wrap; gap: 8px; } .pic-file { position: relative; cursor: pointer; } .pic-file.is-busy { opacity: .6; }
 .pic-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 .pic-file:focus-within { outline: 3px solid var(--link); outline-offset: 2px; }
+
+/* Getting started guide */
+.gd-steps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--sb-border); }
+.gd-step { border-bottom: 1px solid var(--sb-border); }
+.gd-step h3 { margin: 0; }
+.gd .dir-card-head .btn { margin-right: -12px; }
+.gd-step h3 button { width: 100%; min-height: 52px; padding: 8px 0; display: flex; align-items: center; gap: 12px; border: 0; background: none; color: var(--sb-ink); font: 600 16px/1.3 var(--font-body); text-align: left; cursor: pointer; }
+.gd-n { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1.5px solid var(--sb-ink); border-radius: 50%; font-size: 14px; font-weight: 700; }
+.is-done .gd-n { background: var(--sb-ink); color: var(--sb-on-ink); }
+.gd-arrow { margin-left: auto; padding: 0 4px; font-size: 20px; font-weight: 400; }
+.gd-body:not([hidden]) { display: grid; gap: 12px; padding: 0 0 18px 40px; }
+.gd-body p, .gd-end p, .gd-strip p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--sb-ink); }
+.gd-body ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; line-height: 1.5; color: var(--sb-ink); }
+.gd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gd-acts .gd-msg { order: 9; flex: 1 0 100%; font-size: 14px; overflow-wrap: anywhere; } .gd-acts .gd-msg:empty { display: none; }
+.gd-body .gd-code { font-size: 26px; font-weight: 800; letter-spacing: .16em; }
+.gd .dlg-err:empty { display: none; }
+.gd-end { display: grid; gap: 12px; padding-top: 20px; } .gd-end h3 { margin: 0; font-size: 18px; color: var(--sb-ink); } .gd-end h3:focus { outline: none; }
+.gd-again { margin: 0 0 20px; font-size: 14px; color: var(--sb-ink); }
+.gd-strip { display: grid; gap: 12px; margin: 16px 0; padding: 16px; border: 1.5px solid var(--sb-ink); border-radius: var(--r-lg); background: var(--sb-surface); }
+@media (max-width: 520px) { .gd-body:not([hidden]) { padding-left: 0; } }

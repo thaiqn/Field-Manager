@@ -137,6 +137,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.post('/api/signout', (req, res) => res.set('Set-Cookie', accounts.cookie('')).json(me(null)));
   app.post('/api/profile', (req, res) => res.json(me(accounts.updateProfile(needUser(req).id, req.body || {}))));
 
+  app.post('/api/guide', (req, res) => res.json(me(accounts.setGuide(needUser(req).id, req.body || {}))));
   app.post('/api/picture', (req, res) => res.json(me(accounts.setPicture(needUser(req).id, (req.body || {}).image))));
   // Only the director sees their own picture. The address changes with every new one.
   app.get('/api/picture', (req, res) => {

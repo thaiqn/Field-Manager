@@ -29,5 +29,6 @@ export const auth = {
   shareList: async on => adopt(await api('/my-list', { on })),
   deleteAccount: async (password, meets) => adopt(await api('/account/delete', { password, meets })),
   setPicture: async image => adopt(await api('/picture', { image })), // base64 JPEG, or null to remove it
+  setGuide: async guide => adopt(await api('/guide', guide)), // { done, hidden }
   updateProfile: async p => adopt(await api('/profile', p)),
 };

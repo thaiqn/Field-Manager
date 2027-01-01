@@ -11,6 +11,7 @@ import { SchoolInput } from './school-input.jsx';
 import { SeedFields, seedText, readSeed, RosterLine, RosterImport } from './roster.jsx';
 import { ScoringCard } from './team-points.jsx';
 import { hasWind } from '../shared/events.js';
+import { SetupGuide } from './guide.jsx';
 import { hytek } from './hytek-export.js';
 import {
   SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, eventFlights, finalsFlight,
@@ -419,6 +420,7 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
 
   return (
     <div data-screen-label="Setup">
+      <SetupGuide state={state} />
       <div className="setup-card">
         <h3 className="setup-title">Meet access code</h3>
         <p className="lock-dek" style={{ margin: 0 }}>Share this code with field officials so they can enter results. Spectators never need it — the live page stays read-only.</p>
@@ -500,8 +502,8 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
           {!flight.athletes.length && <div className="empty-note">No athletes yet. Add the first below, or import a roster.</div>}
         </div>
         {!flight.finals && <form onSubmit={addAthlete} className="setup-grid">
-          <div className="form-field"><label>Name</label>
-            <input value={ath.name} onChange={e => setAth({ ...ath, name: e.target.value })} placeholder="Athlete name" /></div>
+          <div className="form-field"><label htmlFor="ath-name">Name</label>
+            <input id="ath-name" value={ath.name} onChange={e => setAth({ ...ath, name: e.target.value })} placeholder="Athlete name" /></div>
           <div className="form-field"><label htmlFor="ath-team">Team / school</label>
             <SchoolInput id="ath-team" value={ath.team} onChange={v => setAth(cur => ({ ...cur, team: v }))} /></div>
           <div className="form-field"><label htmlFor="ath-bib">Bib # / league ID #</label>

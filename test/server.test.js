@@ -255,6 +255,24 @@ test('a profile keeps its section, league and division, also when an older page 
   await a.stop();
 });
 
+test('new directors start with the guide, and their progress is kept', async () => {
+  const a = await start(), who = await a.signUp('new@example.com');
+  const guide = async () => (await a.call('/me', undefined, who)).body.user.guide;
+  assert.deepEqual(await guide(), { done: [], hidden: false });
+  await a.call('/guide', { done: ['share', 'practice', 'practice', 'nonsense', {}], hidden: 'yes' }, who);
+  assert.deepEqual(await guide(), { done: ['practice', 'share'], hidden: false });
+  await a.call('/guide', { done: ['practice'], hidden: true }, who);
+  assert.deepEqual(await guide(), { done: ['practice'], hidden: true });
+  assert.equal((await a.call('/guide', { done: [] })).status, 401);
+  // Accounts from before the guide don't have one until they ask for it.
+  const file = path.join(a.dataDir, 'users.json'), users = JSON.parse(fs.readFileSync(file, 'utf8'));
+  await a.stop();
+  fs.writeFileSync(file, JSON.stringify(Array.isArray(users) ? users.map(({ guide: _, ...u }) => u) : users)); // eslint-disable-line no-unused-vars
+  const b = await start(a.dataDir);
+  assert.equal((await b.call('/me', undefined, who)).body.user.guide, null);
+  await b.stop();
+});
+
 test('suggestions match the start of a name first, then later words and notes', () => {
   const o = ['Los Altos', 'San Jose', 'Milpitas', 'Altadena'].map(value => ({ value })).concat({ value: 'SCVAL', note: 'Santa Clara Valley' });
   assert.deepEqual(rank(o, 'alt').map(x => x.value), ['Altadena', 'Los Altos']);

@@ -6,6 +6,7 @@ import { US_STATES } from '../shared/us-states.js';
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 90;
+const GUIDE_STEPS = ['practice', 'officials', 'share']; // the other steps are read from the director's meets
 const clean = (v, max) => String(v ?? '').trim().slice(0, max);
 
 export async function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -31,7 +32,7 @@ function profile(p) {
   for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
   return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, displayName: u.displayName || '', picture: u.picture || null, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }), ...(u.unverified && { unverified: true }) };
+export const publicUser = u => u && { id: u.id, name: u.name, displayName: u.displayName || '', picture: u.picture || null, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, guide: u.guide || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }), ...(u.unverified && { unverified: true }) };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -65,7 +66,7 @@ export class Accounts {
     if (taken()) throw new OpError(exists, 409);
     const secret = await hashPassword(p.password);
     if (taken()) throw new OpError(exists, 409); // someone signed up with it while we were hashing
-    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), ...(this.needsApproval() && { pending: true }), ...(unverified && { unverified: true }) };
+    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), guide: { done: [], hidden: false }, ...(this.needsApproval() && { pending: true }), ...(unverified && { unverified: true }) };
     this.storage.saveUsers([...this.storage.users(), u]);
     return u;
   }
@@ -130,6 +131,11 @@ export class Accounts {
     if (!data || data.length < 100 || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new OpError('That picture can’t be used. Try another one.');
     this.storage.savePicture(id, data);
     return this.patch(id, { picture: crypto.randomBytes(6).toString('hex') }); // a new value each time, so pages load the new one
+  }
+  // The getting started guide: which steps the director ticked off, and whether they closed it.
+  setGuide(id, p) {
+    const done = Array.isArray(p.done) ? GUIDE_STEPS.filter(k => p.done.includes(k)) : [];
+    return this.patch(id, { guide: { done, hidden: p.hidden === true } });
   }
   deleteUser(id) { this.storage.deletePicture(id); this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
   // A director's public list of meets has its own random address, made when they choose to share it.

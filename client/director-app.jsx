@@ -6,6 +6,7 @@ import { ls } from './api.js';
 import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
 import { SuggestField, StateField } from './place-fields.jsx';
+import { Guide, GuideAgain } from './guide.jsx';
 import { useMeetState, useDirector, ThemeToggle, SiteFooter, Face } from './shared-ui.jsx';
 
 // Create a meet sends people here to sign in first; this says where to return.
@@ -449,7 +450,7 @@ function DirectorApp() {
           </div>
           {auth.waiting() > 0 && <p className="dir-text"><strong>{auth.waiting() === 1 ? '1 director is' : auth.waiting() + ' directors are'} waiting for your approval.</strong></p>}
         </section>
-      )}<Meets user={user} />{!user.pending && !user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
+      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.pending && !user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
     </div>
   );
 }
