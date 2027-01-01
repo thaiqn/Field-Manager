@@ -22,8 +22,8 @@ export function writeDurable(file, data) {
 }
 
 export class Storage {
-  constructor(dir) {
-    assertDurable(dir);
+  constructor(dir, { temporary = false } = {}) { // temporary: the demo, where losing everything is the point
+    if (!temporary) assertDurable(dir);
     this.meets = path.join(dir, 'meets');
     this.usersFile = path.join(dir, 'users.json');
     this.logFile = path.join(dir, 'admin-log.json');

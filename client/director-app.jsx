@@ -58,23 +58,25 @@ function SignIn({ onForgot }) {
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState('');
   const demo = auth.demoLogin();
-  const submit = async e => {
-    e.preventDefault();
+  const enter = async how => {
     setErr(''); setBusy(true);
     try {
-      if (mode === 'signin') await auth.signIn(email, pw);
-      else await auth.signUp({ ...form, email, password: pw });
+      await how();
       const next = takeAfterLogin(), u = auth.currentUser();
       if (next && !(u && (u.pending || u.unverified))) location.href = next;
       else window.scrollTo(0, 0);
     } catch (x) { setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
+  };
+  const submit = e => {
+    e.preventDefault();
+    enter(() => (mode === 'signin' ? auth.signIn(email, pw) : auth.signUp({ ...form, email, password: pw })));
   };
   const tab = (id, label) => (
     <button type="button" role="tab" aria-selected={mode === id} className={mode === id ? 'on' : ''} onClick={() => { setMode(id); setErr(''); }}>{label}</button>
   );
   return (
     <section className="dir-card" aria-labelledby="dir-auth-title">
-      <div className="otabs" role="tablist" aria-label="Account">{tab('signin', 'Sign in')}{tab('signup', 'Create account')}</div>
+      <div className="otabs" role="tablist" aria-label="Account">{tab('signin', 'Sign in')}{!demo && tab('signup', 'Create account')}</div>
       <h2 className="sr-only" id="dir-auth-title">{mode === 'signin' ? 'Sign in' : 'Create a meet director account'}</h2>
       <form className="dir-form" onSubmit={submit} noValidate>
         {mode === 'signup' && <ProfileFields idBase="dir" form={form} set={patch => setForm(f => ({ ...f, ...patch }))} />}
@@ -95,7 +97,7 @@ function SignIn({ onForgot }) {
       {demo && (
         <div className="dir-demo">
           <span>Trying it out? The demo director runs both demo meets.</span>
-          <button type="button" className="link-btn" onClick={() => { setMode('signin'); setEmail(demo.email); setPw(demo.password); setErr(''); }}>Use the demo account</button>
+          <button type="button" className="link-btn" disabled={busy} onClick={() => { setMode('signin'); setEmail(demo.email); setPw(demo.password); enter(() => auth.signIn(demo.email, demo.password)); }}>Use the demo account</button>
         </div>
       )}
       <p className="dir-note">Your account works on any device.{!auth.hasMail() && ' Forgot your password? Ask the person who runs this site to reset it.'}</p>

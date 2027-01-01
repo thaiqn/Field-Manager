@@ -1,0 +1,27 @@
+# The public demo at demo.milpitasxctf.com. A separate app with no saved data: it never touches the real meets.
+#   fly deploy -c fly.demo.toml --ha=false
+app = "field-manager-nocyna-demo"
+primary_region = "sjc"
+
+[env]
+  PORT = "8080"
+  DEMO_SITE = "1"
+
+# Sleeps when nobody is using it and wakes for the next visitor, so it costs very little.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

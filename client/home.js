@@ -9,9 +9,9 @@ function draw() {
     const a = document.createElement('a');
     a.href = 'director.html';
     if (user) {
-      a.className = 'btn-director'; a.innerHTML = ICON + '<span>Director</span>';
+      a.className = 'btn-director'; a.innerHTML = ICON + '<span>Director login</span>';
       a.setAttribute('aria-label', 'Director panel, signed in as ' + user.name);
-    } else if (slot.dataset.directorSlot === 'signin') { a.className = 'hero-director'; a.textContent = 'Meet director sign in'; } else return;
+    } else if (slot.dataset.directorSlot === 'signin') { a.className = 'hero-director'; a.textContent = 'Director login'; } else return;
     slot.appendChild(a);
   });
 }

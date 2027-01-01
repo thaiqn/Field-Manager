@@ -21,6 +21,16 @@ Live field-event scoring and results for track meets. One Node server serves the
 
 Run exactly one Machine: two would each hold different results. The server refuses to start on Fly without the `meet_data` volume, so results are never written to a disk that Fly erases.
 
+## The demo site
+
+`demo.milpitasxctf.com` is a second Fly app, `field-manager-nocyna-demo`, built from this same folder with `fly.demo.toml`. It has no volume and never touches the real meets.
+
+    fly apps create field-manager-nocyna-demo                          # once
+    fly deploy -c fly.demo.toml --ha=false                             # again after each update
+    fly certs add demo.milpitasxctf.com -a field-manager-nocyna-demo   # once
+
+`server/demo-site.js` gives each visitor a private copy of the sample meets, kept by a cookie and erased after 2 hours without use or whenever the app goes to sleep. The QR codes there let a second phone join the same copy. To run it on a computer: `DEMO_SITE=1 npm start`.
+
 ## Saved data (on the volume, `/app/data`)
 
 - `meets/`: one file per meet. Deleting a meet erases its file; Fly's daily volume snapshots keep it for 14 days

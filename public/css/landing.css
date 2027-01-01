@@ -155,3 +155,20 @@ html:has(.landing) { scroll-behavior: smooth; scroll-padding-top: 76px; }
   .lp-nav .hero-director { white-space: normal; width: min-content; min-width: 92px; line-height: 1.3; }
 }
 @media (prefers-reduced-motion: reduce) { html:has(.landing) { scroll-behavior: auto; } .lp-btn { transition: none; } }
+
+/* The demo button, and the demo's own start page */
+.lp-try { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--gold); color: #181818; font: 700 15px/1.2 var(--font-body); text-decoration: none; white-space: nowrap; }
+.lp-try:hover { background: #FECB50; }
+.lp-nav .hero-links { gap: 20px; }
+@media (max-width: 480px) { .lp-nav .hero-links { gap: 12px; } .lp-try { padding: 0 12px; font-size: 13px; } }
+@media (max-width: 430px) { .lp-logo svg { display: none; } .lp-nav-demo .lp-logo svg { display: block; } }
+@media (max-width: 370px) { .lp-try { padding: 0 10px; white-space: normal; text-align: center; } .lp-nav .hero-links { gap: 8px; } .lp-nav .hero-links .hero-director { min-width: 0; width: min-content; } .lp-logo { white-space: normal; } }
+.lp-nav-demo .lp-nav-in { justify-content: space-between; }
+.dm { padding-block: clamp(32px, 5vw, 72px) 32px; }
+.landing.landing .dm h1 { font-size: clamp(40px, 6.4vw, 80px); } .landing .dm .lp-dek { margin-top: 18px; max-width: 54ch; }
+.landing .dm .lp-ways h2 { font-size: 28px; } .landing .dm .lp-ways .lp-btn { justify-self: start; min-height: 54px; margin-top: 10px; color: var(--sb-on-ink); font-family: inherit; cursor: pointer; }
+.landing .dm-err { min-height: 1.5em; margin-top: 12px; font-weight: 600; color: #c62828; }
+.landing h2.dm-more { margin-top: clamp(24px, 4vw, 48px); font-size: 28px; }
+.dm-list { list-style: none; margin-top: 12px !important; } .dm-list li { display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; gap: 0 24px; padding: 8px 0; border-bottom: 1px solid var(--sb-line); }
+.dm-list a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--link); text-underline-offset: 4px; }
+@media (max-width: 760px) { .dm-list li { grid-template-columns: minmax(0, 1fr); padding: 4px 0 12px; } }

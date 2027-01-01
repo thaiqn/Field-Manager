@@ -9,6 +9,7 @@ import path from 'node:path';
 import { WebSocket } from 'ws';
 import { execFileSync } from 'node:child_process';
 import { createServer } from '../server/index.js';
+import { createDemoSite } from '../server/demo-site.js';
 import { applyOp, blankMeet } from '../shared/ops.js';
 import { rank } from '../client/suggest.js';
 import { shortName } from '../shared/ops.js';
@@ -234,7 +235,7 @@ test('pages may load only from this site, and results stay out of search engines
   const a = await start();
   for (const f of fs.readdirSync('public').filter(x => x.endsWith('.html'))) {
     const html = fs.readFileSync('public/' + f, 'utf8');
-    assert.ok(!/(src|href)="(https?:)?\/\/(?!milpitasxctf\.com)/.test(html), f);
+    assert.ok(!/(src|href)="(https?:)?\/\/(?!((live|demo)\.)?milpitasxctf\.com)/.test(html), f);
     assert.match((await fetch(a.url + '/' + f)).headers.get('content-security-policy'), /^default-src 'self';/);
   }
   assert.equal((await fetch(a.url + '/live.html')).headers.get('x-robots-tag'), 'noindex');
@@ -571,5 +572,52 @@ test('copying a meet: same events and settings, no marks, rosters only when aske
   assert.equal(short.events[0].flights[0].athletes[0].name, 'S. Athlete');
   await a.op(m.id, 'useInitials', {}, m.director);
   assert.equal((await a.call('/meets/' + (await copy(m.director, { rosters: true })).body.id)).body.meet.initials, true);
+  await a.stop();
+});
+
+test('the demo site gives every visitor a private copy that a second phone can join', async () => {
+  const demo = await createDemoSite({ dir: dir(), createServer, idleMs: 1000, maxCopies: 3 });
+  await new Promise(r => demo.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + demo.address().port;
+  const get = (p, cookie = '') => fetch(url + p, { headers: { cookie }, redirect: 'manual' });
+  const post = (p, body, cookie, headers) => fetch(url + '/api' + p, { method: 'POST', headers: { 'content-type': 'application/json', cookie, ...headers }, body: JSON.stringify(body) });
+  const visit = async () => (await get('/demo.html')).headers.get('set-cookie').split(';')[0];
+  const names = async c => (await (await get('/api/meets', c)).json()).map(m => m.meet.name);
+  const home = await get('/');
+  assert.equal(home.status, 302); assert.equal(home.headers.get('location'), '/demo.html');
+  assert.equal((await get('/api/meets')).status, 400); assert.equal(demo.copies.size, 0);
+  const a = await visit(), b = await visit(), id = a.split('=')[1];
+  assert.equal((await names(a)).length, 2); assert.equal((await (await get('/api/me', a)).json()).demo.id, id);
+  const signIn = await post('/signin', { email: 'director@demo.meet', password: 'trackfield' }, a);
+  const both = a + '; ' + signIn.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('/meets', MEET, both)).status, 200);
+  assert.equal((await names(a)).length, 3); assert.equal((await names(b)).length, 2);
+  assert.equal((await post('/signup', { name: 'X', email: 'x@example.com', password: 'long-enough', school: 'Y' }, a)).status, 403);
+  // A second phone joins, and can only be sent to this site's own pages.
+  const join = await get(`/join/${id}?to=${encodeURIComponent('/scoring.html#code=TROJAN')}`);
+  assert.equal(join.headers.get('location'), '/scoring.html#code=TROJAN'); assert.equal(join.headers.get('set-cookie').split(';')[0], a);
+  for (const to of ['//evil.example', 'https://evil.example', '/\\evil.example/x.html']) assert.equal((await get(`/join/${id}?to=${encodeURIComponent(to)}`)).headers.get('location'), '/demo.html');
+  // Live updates stay inside the copy.
+  const { token } = await (await post('/unlock', { code: 'TROJAN' }, a)).json();
+  const open = async cookie => { const ws = new WebSocket(url.replace('http', 'ws') + '/ws?meet=demo', { headers: { cookie } }), got = []; ws.on('message', d => got.push(JSON.parse(d))); await new Promise(r => ws.once('message', r)); return { ws, got }; };
+  const wa = await open(a), wb = await open(b), next = new Promise(r => wa.ws.once('message', r));
+  assert.equal((await post('/meets/demo/op', { id: 'change-demo1', op: { name: 'setScoring', args: { places: [5, 3, 1] } } }, a, { 'x-meet-token': token })).status, 200);
+  await next; assert.deepEqual(wa.got[1].meet.scoring, [5, 3, 1]); assert.equal(wb.got.length, 1);
+  // Copies in use are kept; idle ones, and ones started over, are erased from disk.
+  const folder = id2 => demo.copies.get(id2.split('=')[1]).dir, da = folder(a), dbb = folder(b);
+  demo.sweep(Date.now() + 5000); assert.equal(demo.copies.size, 2);
+  await post('/demo/start-over', {}, a); assert.equal(fs.existsSync(da), false); assert.equal((await names(a)).length, 2);
+  wb.ws.close(); await new Promise(r => setTimeout(r, 50)); demo.sweep(Date.now() + 5000); await new Promise(r => setTimeout(r, 50));
+  assert.equal(fs.existsSync(dbb), false);
+  // Full: the longest idle copy makes room.
+  for (let i = 0; i < 5; i++) await names(await visit());
+  assert.equal(demo.copies.size, 3);
+  demo.stop();
+});
+
+test('the demo start page is not on the real site', async () => {
+  const a = await start();
+  const r = await fetch(a.url + '/demo.html', { redirect: 'manual' });
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/');
   await a.stop();
 });

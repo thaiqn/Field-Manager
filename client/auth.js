@@ -3,7 +3,7 @@ import { api } from './api.js';
 
 let me = { user: null, owned: [], demo: null, approval: false, mail: false };
 const listeners = new Set();
-const adopt = next => { me = next; listeners.forEach(fn => fn()); return me.user; };
+const adopt = next => { me = next; listeners.forEach(fn => fn()); if (me.demo && me.demo.id) import('./demo-bar.js'); return me.user; };
 
 export const auth = {
   load: async () => adopt(await api('/me')),

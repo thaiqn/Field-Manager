@@ -1,5 +1,6 @@
 // Field Events Live server: pages, accounts, saved results and live updates in one process.
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,7 @@ import { Storage } from './storage.js';
 import { newMeetCode } from './codes.js';
 import { Mailer } from './mail.js';
 import { Accounts, publicUser } from './accounts.js';
+import { createDemoSite } from './demo-site.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -25,8 +27,8 @@ function limiter(max, windowMs, message) {
   };
 }
 
-export async function createServer({ dataDir, demo = false, mailer = new Mailer() }) {
-  const storage = new Storage(dataDir);
+export async function createServer({ dataDir, demo = false, demoId, temporary = false, mailer = new Mailer() }) {
+  const storage = new Storage(dataDir, { temporary });
   const accounts = new Accounts(storage);
   const meets = storage.loadMeets();
   // Save first, then adopt: nobody is told a mark is in until it is on disk.
@@ -77,7 +79,7 @@ export async function createServer({ dataDir, demo = false, mailer = new Mailer(
   const me = u => ({
     user: publicUser(u) || null,
     owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
-    demo: demo ? DEMO_LOGIN : null,
+    demo: demo ? { ...DEMO_LOGIN, ...(demoId && { id: demoId }) } : null, // id: lets a second phone join this visitor's copy
     mail: mailer.on, // confirmation emails and "Forgot password?" are on
     approval: accounts.needsApproval(), // new directors wait for a site admin
     ...(u && u.admin && { waiting: accounts.storage.users().filter(x => x.pending && !x.unverified && !x.banned).length }),
@@ -119,6 +121,7 @@ export async function createServer({ dataDir, demo = false, mailer = new Mailer(
     signedIn(res, await accounts.resetByLink((req.body || {}).token, (req.body || {}).password));
   });
   app.post('/api/signup', async (req, res) => {
+    if (demo) throw new OpError('This is a demo, so you can’t make a real account here. Use the demo account.', 403);
     signUps.check(ip(req));
     const u = await accounts.signUp(req.body || {}, undefined, { unverified: mailer.on });
     signUps.count(ip(req));
@@ -296,6 +299,7 @@ export async function createServer({ dataDir, demo = false, mailer = new Mailer(
   });
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+  if (!demo) app.get('/demo.html', (req, res) => res.redirect('/')); // the demo's start page belongs to the demo site
   app.use(express.static(PUBLIC, { setHeaders: r => r.set('Cache-Control', 'no-cache') }));
   app.use((req, res) => res.status(404).type('text').send('Page not found'));
 
@@ -337,7 +341,7 @@ export async function createServer({ dataDir, demo = false, mailer = new Mailer(
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 8080;
-  const server = await createServer({ dataDir: process.env.DATA_DIR || 'data', demo: process.env.DEMO === '1' });
+  const server = process.env.DEMO_SITE === '1' ? await createDemoSite({ dir: os.tmpdir(), createServer }) : await createServer({ dataDir: process.env.DATA_DIR || 'data', demo: process.env.DEMO === '1' });
   server.listen(port, '0.0.0.0', () => console.log(`Field Events Live is on http://localhost:${port}`));
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { server.stop(); process.exit(0); });
 }

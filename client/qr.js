@@ -1,5 +1,6 @@
 // qr.js: a page to print with a QR code, either for live results or for officials. Address: qr.html#for=live&meet=ID
 import qrcode from 'qrcode-generator';
+import { auth } from './auth.js';
 import { store, boot } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -28,21 +29,24 @@ function draw() {
   }
   const key = store.codeFor(meet.id);
   if (officials && !key) { root.append(el('p', 'empty-note', 'Unlock this meet on the Scoring page first, then come back to print its officials code.')); return; }
+  const demo = auth.demoLogin(), demoId = demo && demo.id; // on the demo site, the other phone must join this visitor's copy
+  const link = to => location.origin + (demoId ? '/join/' + demoId + '?to=' + encodeURIComponent(to) : to);
   const card = el('section', 'qr-card');
   card.append(
     el('p', 'qr-k', officials ? 'Officials only' : 'Live results'),
     el('h1', 'qr-t', officials ? 'Scan to score' : 'Scan to follow every mark'),
     el('p', 'qr-m', [meet.name, meet.venue !== '—' && meet.venue, meet.date].filter(Boolean).join('  |  ')),
-    code(location.origin + (officials ? '/scoring.html#code=' + key : '/live.html#meet=' + meet.id)),
+    code(link(officials ? '/scoring.html#code=' + key : '/live.html#meet=' + meet.id)),
     el('p', 'qr-d', officials ? 'Point your phone’s camera at the code. Scoring opens for this meet.' : 'Point your phone’s camera at the code. No app, no sign-in.'),
   );
   const alt = el('p', 'qr-a');
-  if (officials) alt.append('Or go to ', el('strong', '', location.host), ', tap Scoring and enter ', el('strong', 'qr-code', key));
+  if (demoId) alt.append('The other phone joins your copy of the demo, so a mark saved there shows up here.');
+  else if (officials) alt.append('Or go to ', el('strong', '', location.host), ', tap Scoring and enter ', el('strong', 'qr-code', key));
   else alt.append('Or go to ', el('strong', '', location.host), ' and find the meet under Live results.');
   card.append(alt);
   root.append(card);
   $('qr-print').hidden = false;
-  $('qr-tip').textContent = officials
+  $('qr-tip').textContent = demoId ? 'Anyone who scans this can see and change your copy of the demo.' : officials
     ? 'Anyone with this page can change results, so hand it to officials and don’t post it. If you press New code in Setup, this page stops working and you need to print a new one.'
     : 'Safe to post anywhere. It only shows results.';
 }

@@ -235,3 +235,10 @@
 @media (max-width: 599px) { .pr-paper { padding: 20px 12px; font-size: 12.5px; } .pr-paper .pr-n { width: 34px; } .pr-event { overflow-x: auto; } }
 @media print { .pr-page { max-width: none; padding: 0; } .pr-bar, .pr-opts { display: none; } .pr-paper { padding: 0; border: 0; } body:has(.pr-page) { background: #fff; } }
 @page results { margin: .6in; } .pr-page { page: results; }
+
+/* The strip at the top of every demo page */
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding: 4px 20px; background: #181818; color: #fff; font: 500 14px/1.4 var(--font-body); }
+.demo-bar.demo-bar.demo-bar p { margin: 6px 0; font: inherit; color: inherit; } .demo-bar div { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.demo-bar a, .demo-bar button { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: #FDB814; font: 600 14px var(--font-body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.demo-bar a:focus-visible, .demo-bar button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+@media print { .demo-bar { display: none; } }
