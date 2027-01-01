@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Field Events Live: live scoring and results for jumps and throws</title>
 <meta name="description" content="No timing software. Officials score field events from their phones and everyone sees the ranking change right away.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181818'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.5' fill='%23FDB814'/%3E%3Crect x='6' y='9' width='12' height='5' rx='1.5' fill='%230022FF'/%3E%3C/svg%3E">
 <link rel="preload" href="./fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<script src="./theme.js"></script>
 <script type="module" src="./js/landing.js"></script>
 <link rel="stylesheet" href="./css/home.css">
 <link rel="stylesheet" href="./css/site.css">
@@ -24,7 +24,7 @@
     <nav class="lp-links" aria-label="On this page">
       <a href="#how">How it works</a><a href="#rules">Scoring rules</a><a href="#questions">Questions</a>
     </nav>
-    <span class="hero-links"><span data-director-slot="signin"></span><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark mode">Dark</button></span>
+    <span class="hero-links"><span data-director-slot="signin"></span></span>
   </div>
 </header>
 
@@ -48,12 +48,10 @@
     <div class="lp-stage">
       <div class="lp-wrap lp-stage-in">
         <figure class="lp-screen">
-          <img class="on-light" src="./img/display-light.webp" width="1600" height="900" alt="The big-screen view: the athlete up now with their attempts, who is on deck and on hold, and the standings.">
-          <img class="on-dark" src="./img/display-dark.webp" width="1600" height="900" loading="lazy" alt="The big-screen view: the athlete up now with their attempts, who is on deck and on hold, and the standings.">
+          <img src="./img/display-light.webp" width="1600" height="900" alt="The big-screen view: the athlete up now with their attempts, who is on deck and on hold, and the standings.">
         </figure>
         <figure class="lp-phone">
-          <img class="on-light" src="./img/pad-light.webp" width="780" height="1060" alt="The scoring pad on a phone, with large keys for feet, inches and quarter inches, and buttons for foul, pass and save.">
-          <img class="on-dark" src="./img/pad-dark.webp" width="780" height="1060" loading="lazy" alt="The scoring pad on a phone, with large keys for feet, inches and quarter inches, and buttons for foul, pass and save.">
+          <img src="./img/pad-light.webp" width="780" height="1060" alt="The scoring pad on a phone, with large keys for feet, inches and quarter inches, and buttons for foul, pass and save.">
         </figure>
         <p class="lp-note">Screens show a sample meet.</p>
       </div>
@@ -100,8 +98,7 @@
       </ul>
     </div>
     <figure class="lp-shot lp-shot-blue">
-      <img class="on-light" src="./img/pad-light.webp" width="780" height="1060" loading="lazy" alt="Scoring pad with 15 feet 4 inches entered and ready to save.">
-      <img class="on-dark" src="./img/pad-dark.webp" width="780" height="1060" loading="lazy" alt="Scoring pad with 15 feet 4 inches entered and ready to save.">
+      <img src="./img/pad-light.webp" width="780" height="1060" loading="lazy" alt="Scoring pad with 15 feet 4 inches entered and ready to save.">
     </figure>
   </section>
 
@@ -116,8 +113,7 @@
       </ul>
     </div>
     <figure class="lp-shot lp-shot-gold">
-      <img class="on-light" src="./img/live-light.webp" width="780" height="1060" loading="lazy" alt="Live results on a phone: the athlete up now, then the ranking with each school’s name.">
-      <img class="on-dark" src="./img/live-dark.webp" width="780" height="1060" loading="lazy" alt="Live results on a phone: the athlete up now, then the ranking with each school’s name.">
+      <img src="./img/live-light.webp" width="780" height="1060" loading="lazy" alt="Live results on a phone: the athlete up now, then the ranking with each school’s name.">
     </figure>
   </section>
 
