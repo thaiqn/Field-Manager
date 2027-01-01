@@ -237,5 +237,31 @@ export const store = {
   useInitials: () => send('useInitials', {}),
   hideAthlete: (eid, fid, athleteId) => send('hideAthlete', { eid, fid, athleteId }),
   addAthlete: (eid, fid, a) => send('addAthlete', { eid, fid, id: 'a-' + uid(), ...a }),
+  editAthlete: (eid, fid, athleteId, change) => send('editAthlete', { eid, fid, athleteId, ...change }),
+  // From readRoster(): adds any new events and flights first, then the athletes. Resolves to how many were added.
+  importRoster(entries, newEvents) {
+    const made = {}, list = [];
+    const key = s => s.trim().toLowerCase();
+    for (const e of entries) {
+      let eid = e.target;
+      if (eid === 'new') {
+        const n = newEvents[e.event], k = key(n.name);
+        if (!made[k]) {
+          made[k] = 'e-' + uid();
+          if (!send('addEvent', { id: made[k], flightId: 'f-' + uid(), name: n.name, kind: n.kind, format: n.kind === 'vertical' ? 'standard' : 'final3', flightName: e.flight.name })) return 0;
+        }
+        eid = made[k];
+      }
+      const ev = state.events.find(x => x.id === eid);
+      const named = () => state.events.find(x => x.id === eid).flights.find(f => key(f.name) === key(e.flight.name));
+      if (!ev) return 0;
+      let fid = e.flight.id || (e.flight.name ? (named() || {}).id : ev.flights[0].id);
+      if (!fid) { if (!send('addFlight', { eid, id: 'f-' + uid(), name: e.flight.name })) return 0; fid = named().id; }
+      list.push({ eid, fid, id: 'a-' + uid(), name: e.name, team: e.team, bib: e.bib, seedM: e.seedM });
+    }
+    let added = 0;
+    for (let i = 0; i < list.length; i += 100) { const part = list.slice(i, i + 100); if (!send('addAthletes', { list: part })) break; added += part.length; }
+    return added;
+  },
   removeAthlete: (eid, fid, athleteId) => send('removeAthlete', { eid, fid, athleteId }),
 };

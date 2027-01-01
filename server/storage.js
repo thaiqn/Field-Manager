@@ -26,6 +26,7 @@ export class Storage {
     assertDurable(dir);
     this.meets = path.join(dir, 'meets');
     this.usersFile = path.join(dir, 'users.json');
+    this.logFile = path.join(dir, 'admin-log.json');
     fs.mkdirSync(this.meets, { recursive: true });
     // Earlier versions kept a copy of deleted meets. Deleted now means erased, as the privacy policy says.
     fs.rmSync(path.join(dir, 'deleted'), { recursive: true, force: true });
@@ -55,4 +56,8 @@ export class Storage {
     return this.usersCache;
   }
   saveUsers(list) { writeDurable(this.usersFile, JSON.stringify(list)); this.usersVersion = null; }
+
+  // What site admins did, newest first: { ts, by, what, user?, meet?: { id, name } }. People are kept as ids only.
+  log() { return fs.existsSync(this.logFile) ? JSON.parse(fs.readFileSync(this.logFile, 'utf8')) : []; }
+  addLog(entry) { writeDurable(this.logFile, JSON.stringify([{ ts: Date.now(), ...entry }, ...this.log()].slice(0, 500))); }
 }

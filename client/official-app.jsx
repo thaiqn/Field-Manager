@@ -7,6 +7,8 @@ import { PLACE_FIELDS } from '../shared/ops.js';
 import { SuggestField, StateField } from './place-fields.jsx';
 import { ColorButtons } from './color-picker.jsx';
 import { store as S, boot } from './store.js';
+import { SchoolInput } from './school-input.jsx';
+import { SeedFields, seedText, readSeed, RosterLine, RosterImport } from './roster.jsx';
 import { hytek } from './hytek-export.js';
 import {
   SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, eventFlights, finalsFlight,
@@ -221,96 +223,6 @@ function EntryPadVert({ units, event, flight }) {
   );
 }
 
-// ── School autosearch ───────────────────────────────────────────
-// Suggests schools already entered in any meet, most-used first.
-function knownSchools() {
-  const count = {};
-  S.listMeets().forEach(ms => ms.teams.forEach(([name, n]) => { count[name] = (count[name] || 0) + n; }));
-  S.get().events.forEach(ev => ev.flights.forEach(f => f.athletes.forEach(a => { if (a.team !== '—' && !count[a.team]) count[a.team] = 1; })));
-  return Object.keys(count).map(name => ({ name, n: count[name] }))
-    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
-}
-function rankSchools(list, q) {
-  const s = q.trim().toLowerCase();
-  if (!s) return list.slice(0, 8);
-  const scored = [];
-  list.forEach(x => {
-    const name = x.name.toLowerCase();
-    let score = -1;
-    if (name === s) score = 0;
-    else if (name.startsWith(s)) score = 1;
-    else if (name.split(/[\s\-–.]+/).some(w => w.startsWith(s))) score = 2;
-    else if (name.indexOf(s) >= 0) score = 3;
-    if (score >= 0) scored.push(Object.assign({ score }, x));
-  });
-  return scored.sort((a, b) => a.score - b.score || b.n - a.n || a.name.localeCompare(b.name)).slice(0, 8);
-}
-function Highlight({ text, q }) {
-  const s = q.trim();
-  const i = s ? text.toLowerCase().indexOf(s.toLowerCase()) : -1;
-  if (i < 0) return text;
-  return <React.Fragment>{text.slice(0, i)}<mark>{text.slice(i, i + s.length)}</mark>{text.slice(i + s.length)}</React.Fragment>;
-}
-function SchoolInput({ id, value, onChange }) {
-  const [open, setOpen] = React.useState(false);
-  const [active, setActive] = React.useState(-1);
-  const wrap = React.useRef(null);
-  const all = React.useMemo(knownSchools, [open]);
-  const opts = rankSchools(all, value);
-  const exact = all.find(x => x.name.toLowerCase() === value.trim().toLowerCase());
-  const listId = id + '-list';
-  const show = open && (opts.length > 0 || (value.trim() && !exact)) && !(opts.length === 1 && exact && exact.name === value);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const close = e => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [open]);
-  React.useEffect(() => { setActive(-1); }, [value]);
-
-  const pick = name => { onChange(name); setOpen(false); setActive(-1); };
-  const onKey = e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive(i => Math.min(opts.length - 1, i + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(-1, i - 1)); }
-    else if (e.key === 'Enter' && show && active >= 0) { e.preventDefault(); pick(opts[active].name); }
-    else if (e.key === 'Escape') { if (show) { e.preventDefault(); setOpen(false); } }
-    else if (e.key === 'Tab') setOpen(false);
-  };
-  // Same school typed in different case → use the saved spelling, so results group correctly.
-  const onBlur = () => { if (exact && exact.name !== value) onChange(exact.name); };
-
-  return (
-    <div className="ac" ref={wrap}>
-      <input
-        id={id} value={value} placeholder="Start typing a school" autoComplete="off"
-        role="combobox" aria-autocomplete="list" aria-expanded={show} aria-controls={listId}
-        aria-activedescendant={show && active >= 0 ? listId + '-' + active : undefined}
-        onChange={e => { onChange(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)} onKeyDown={onKey} onBlur={onBlur}
-      />
-      {show && (
-        <ul className="ac-list" id={listId} role="listbox" aria-label="Schools">
-          {opts.map((o, i) => (
-            <li
-              key={o.name} id={listId + '-' + i} role="option" aria-selected={i === active}
-              className={'ac-opt' + (i === active ? ' on' : '')}
-              onMouseDown={e => { e.preventDefault(); pick(o.name); }}
-              onMouseEnter={() => setActive(i)}
-            >
-              <span className="ac-name"><Highlight text={o.name} q={value} /></span>
-              <span className="ac-n">{o.n} {o.n === 1 ? 'athlete' : 'athletes'}</span>
-            </li>
-          ))}
-          {value.trim() && !exact && opts.length === 0 && (
-            <li className="ac-new" role="presentation">New school: “{value.trim()}” will be added as typed</li>
-          )}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 // ── Schools: name colour on results ─────────────────────────────
 const SCHOOL_PRESETS = [
   ['Red', '#D50A0A'], ['Orange', '#FF6A13'], ['Gold', '#FFC72C'], ['Green', '#00843D'], ['Blue', '#0057D9'],
@@ -470,20 +382,15 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
   const [copied, setCopied] = React.useState(false); // true | 'fail'
   const resetDemo = S.demoReset();
   const [meet, setMeet] = React.useState(state.meet);
-  const [ath, setAth] = React.useState({ name: '', team: '', bib: '', ft: '', inch: '', m: '' });
+  const [ath, setAth] = React.useState({ name: '', team: '', bib: '', seed: seedText(0) });
   const [newEvent, setNewEvent] = React.useState({ name: '', kind: 'horizontal', format: 'final3' });
   const [exported, setExported] = React.useState(false);
 
-  const seedM = () => {
-    if (units === 'metric') return parseFloat(ath.m) > 0 ? +parseFloat(ath.m).toFixed(2) : null;
-    const ft = parseInt(ath.ft, 10), inch = parseFloat(ath.inch) || 0;
-    return ft >= 0 ? M.fi(ft || 0, inch) : null;
-  };
   const addAthlete = e => {
     e.preventDefault();
     if (!ath.name.trim()) return;
-    S.addAthlete(eventId, flightId, { name: ath.name.trim(), team: ath.team.trim() || '—', bib: ath.bib || '—', seedM: seedM() || 0 });
-    setAth({ name: '', team: '', bib: '', ft: '', inch: '', m: '' });
+    S.addAthlete(eventId, flightId, { name: ath.name.trim(), team: ath.team.trim() || '—', bib: ath.bib || '—', seedM: readSeed(ath.seed, units) });
+    setAth({ name: '', team: '', bib: '', seed: seedText(0) });
   };
 
   return (
@@ -494,6 +401,15 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
         <div className="code-display">
           <span className="code-chip">{S.codeFor(state.meet.id)}</span>
           <ConfirmButton className="btn btn-outline btn-sm" armedLabel="Tap again — old code stops working" onConfirm={S.regenerateCode}>New code</ConfirmButton>
+        </div>
+      </div>
+
+      <div className="setup-card">
+        <h3 className="setup-title">QR codes</h3>
+        <p className="lock-dek" style={{ margin: 0 }}>Print one to post at the pit, so parents can open live results with their phone camera. The officials one opens scoring without typing the code, so hand it only to officials.</p>
+        <div className="setup-row">
+          <a className="btn btn-outline btn-sm" href={'qr.html#for=live&meet=' + state.meet.id}>Live results QR</a>
+          <a className="btn btn-outline btn-sm" href={'qr.html#for=officials&meet=' + state.meet.id}>Officials QR</a>
         </div>
       </div>
 
@@ -555,17 +471,9 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
         )}
         <div>
           {flight.athletes.map(a => (
-            <div key={a.id} className="roster-line">
-              <strong>{a.name}</strong>
-              <span className="mono">{a.team}{a.bib !== '—' && ' · #' + a.bib} · seed {(flight.type === 'vertical' ? M.fmtHeight : M.fmtMark)(a.seedM, units)}</span>
-              {!flight.finals && !a.hidden && S.isOwner(state.meet.id) && (
-                <ConfirmButton className="roster-hide" title="Erase this name and keep the marks" armedLabel="Tap again — name is erased" onConfirm={() => S.hideAthlete(eventId, flightId, a.id)}>Hide name</ConfirmButton>
-              )}
-              {!flight.finals && <button type="button" className="roster-x" title="Remove athlete" onClick={() => S.removeAthlete(eventId, flightId, a.id)}>✕</button>}
-              {flight.finals && a.flightName && <span className="mono">from {a.flightName}</span>}
-            </div>
+            <RosterLine key={a.id} {...{ a, flight, units, eventId, flightId }} owner={S.isOwner(state.meet.id)} initials={!!state.meet.initials} />
           ))}
-          {!flight.athletes.length && <div className="empty-note">No athletes yet — add the first below.</div>}
+          {!flight.athletes.length && <div className="empty-note">No athletes yet. Add the first below, or import a roster.</div>}
         </div>
         {!flight.finals && <form onSubmit={addAthlete} className="setup-grid">
           <div className="form-field"><label>Name</label>
@@ -574,20 +482,12 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
             <SchoolInput id="ath-team" value={ath.team} onChange={v => setAth(cur => ({ ...cur, team: v }))} /></div>
           <div className="form-field"><label htmlFor="ath-bib">Bib # / league ID #</label>
             <input id="ath-bib" maxLength={20} value={ath.bib} onChange={e => setAth({ ...ath, bib: e.target.value })} placeholder="000" /></div>
-          {units === 'imperial' ? (
-            <div className="form-field"><label>Seed (ft + in)</label>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input value={ath.ft} onChange={e => setAth({ ...ath, ft: e.target.value })} placeholder="ft" inputMode="numeric" style={{ width: '50%' }} />
-                <input value={ath.inch} onChange={e => setAth({ ...ath, inch: e.target.value })} placeholder="in" inputMode="decimal" style={{ width: '50%' }} />
-              </div>
-            </div>
-          ) : (
-            <div className="form-field"><label>Seed (m)</label>
-              <input value={ath.m} onChange={e => setAth({ ...ath, m: e.target.value })} placeholder="5.40" inputMode="decimal" /></div>
-          )}
+          <SeedFields id="ath-seed" units={units} value={ath.seed} onChange={seed => setAth({ ...ath, seed })} />
           <div className="full"><button type="submit" className="btn btn-primary btn-sm">Add athlete</button></div>
         </form>}
       </div>
+
+      <RosterImport state={state} event={event} units={units} />
 
       <SchoolsCard state={state} />
 
@@ -638,11 +538,11 @@ function syncMeetHash(id) {
   try { history.replaceState(null, '', '#' + h.toString()); } catch (e) {}
 }
 
-function LockScreen({ onUnlock, unlockedMeets, onResume, user }) {
+function LockScreen({ problem, onUnlock, unlockedMeets, onResume, user }) {
   const { notice } = S.status();
   const LEN = 6;
   const [vals, setVals] = React.useState(Array(LEN).fill(''));
-  const [err, setErr] = React.useState('');
+  const [err, setErr] = React.useState(problem || '');
   const refs = React.useRef([]);
 
   const setChar = (i, ch) => {
@@ -795,8 +695,21 @@ function OfficialApp() {
     setGate(false);
   };
 
+  // From an officials QR code: #code=ABCDEF. The code is taken out of the address right away.
+  const [scanned, setScanned] = React.useState(() => hashParams().get('code'));
+  const [scanErr, setScanErr] = React.useState('');
+  React.useEffect(() => {
+    if (!scanned) return;
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    tryUnlock(scanned).then(problem => {
+      if (problem) { setScanErr(/match any meet/.test(problem) ? 'That QR code is out of date. Ask the meet director for the new code.' : problem); setGate(true); }
+      setScanned(null);
+    });
+  }, []);
+
   const resume = async id => { if (!(await S.setActive(id))) return; setGate(false); try { history.replaceState(null, '', '#meet=' + id); } catch (e) {} };
-  if (gate || !unlocked) return <LockScreen onUnlock={tryUnlock} unlockedMeets={myMeets} onResume={resume} user={user} />;
+  if (scanned) return <div className="empty-note" role="status">Opening scoring…</div>;
+  if (gate || !unlocked) return <LockScreen problem={scanErr} onUnlock={tryUnlock} unlockedMeets={myMeets} onResume={resume} user={user} />;
   if (!event || !flight) return <div className="empty-note">No events yet.</div>;
 
   const queue = flight.type === 'horizontal' ? horizQueue(flight) : [];

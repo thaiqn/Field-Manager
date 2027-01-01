@@ -84,6 +84,7 @@ function SignIn() {
         >
           <button type="button" className="dir-show" aria-pressed={show} onClick={() => setShow(x => !x)}>{show ? 'Hide' : 'Show'}<span className="sr-only"> password</span></button>
         </Field>
+        {mode === 'signup' && auth.needsApproval() && <p className="form-hint">The person who runs this site approves new accounts before they can create meets.</p>}
         <p className="dlg-err" role="alert">{err}</p>
         <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>
           {busy ? 'One moment…' : mode === 'signin' ? 'Sign in →' : 'Create account →'}
@@ -104,7 +105,7 @@ function meetStatus(ms) {
   const all = ms.events.map(eventStatus);
   return all.some(x => x === 'live') ? 'Live' : all.length && all.every(x => x === 'final') ? 'Final' : 'Upcoming';
 }
-function Meets() {
+function Meets({ user }) {
   useMeetState(); // re-render when the list changes
   const mine = S.listMeets().filter(ms => S.isOwner(ms.meet.id)).reverse();
   const go = (id, page) => { S.openMeet(id); location.href = page + '.html#meet=' + id; };
@@ -112,9 +113,10 @@ function Meets() {
     <section className="dir-card" aria-labelledby="dir-meets-title">
       <div className="dir-card-head">
         <h2 className="dir-h" id="dir-meets-title">Your meets</h2>
-        <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>
+        {!user.pending && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
       </div>
-      {!mine.length && <p className="dir-empty">No meets yet. Create one to get started.</p>}
+      {user.pending && <p className="dir-text"><strong>Your account is waiting for approval.</strong> You can create meets once the person who runs this site approves it. This page updates when you reload it.</p>}
+      {!mine.length && !user.pending && <p className="dir-empty">No meets yet. Create one to get started.</p>}
       <ul className="dir-meets">
         {mine.map(ms => {
           const m = ms.meet, st = meetStatus(ms);
@@ -170,6 +172,38 @@ function ShareList({ user }) {
         ) : <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => set(true)}>Create link</button>}
       </div>
       <p className="dir-status" role="status">{msg}</p>
+    </section>
+  );
+}
+
+function ChangePassword() {
+  const [open, setOpen] = React.useState(false);
+  const [old, setOld] = React.useState('');
+  const [next, setNext] = React.useState('');
+  const [err, setErr] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [saved, setSaved] = React.useState(false);
+  const close = () => { setOpen(false); setOld(''); setNext(''); setErr(''); };
+  const submit = async e => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { await auth.changePassword(old, next); close(); setSaved(true); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="dir-card" aria-labelledby="dir-pw-title">
+      <h2 className="dir-h" id="dir-pw-title">Password</h2>
+      {!open ? <div><button type="button" className="btn btn-outline btn-sm" onClick={() => { setOpen(true); setSaved(false); }}>Change password</button></div> : (
+        <form className="dir-form" onSubmit={submit} noValidate>
+          <Field id="pw-old" label="Current password" type="password" value={old} onChange={setOld} autoComplete="current-password" />
+          <Field id="pw-new" label="New password" type="password" value={next} onChange={setNext} autoComplete="new-password" hint="At least 8 characters. Your other devices are signed out." />
+          <p className="dlg-err" role="alert">{err}</p>
+          <div className="dlg-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'One moment…' : 'Save password'}</button>
+            <button type="button" className="btn btn-ghost" onClick={close}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {saved && <p className="dir-ok" role="status">Password changed.</p>}
     </section>
   );
 }
@@ -289,8 +323,9 @@ function DirectorApp() {
             <h2 className="dir-h" id="dir-admin-title">Site admin</h2>
             <a className="btn btn-outline btn-sm" href="admin.html">Manage directors and meets</a>
           </div>
+          {auth.waiting() > 0 && <p className="dir-text"><strong>{auth.waiting() === 1 ? '1 director is' : auth.waiting() + ' directors are'} waiting for your approval.</strong></p>}
         </section>
-      )}<Meets /><ShareList user={user} /><Profile key={user.id} user={user} /><DeleteAccount /></React.Fragment> : <SignIn />}<SiteFooter /></main>
+      )}<Meets user={user} />{!user.pending && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn />}<SiteFooter /></main>
     </div>
   );
 }

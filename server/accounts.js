@@ -11,6 +11,11 @@ const clean = (v, max) => String(v ?? '').trim().slice(0, max);
 export async function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return { salt, hash: (await scrypt(String(password), salt, 32, { N: 32768, r: 8, maxmem: 64 * 1024 * 1024 })).toString('hex') };
 }
+// Easy to read out: no letters or digits that look alike.
+export function randomPassword() {
+  const from = 'abcdefghjkmnpqrstuvwxyz23456789';
+  return Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => from[crypto.randomInt(from.length)]).join('')).join('-');
+}
 export function checkPassword(password) {
   if (typeof password !== 'string' || password.length < 8) throw new OpError('Use at least 8 characters for the password.');
   if (password.length > 200) throw new OpError('That password is too long.');
@@ -26,7 +31,7 @@ function profile(p) {
   for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
   return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }) };
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }) };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -60,7 +65,7 @@ export class Accounts {
     if (taken()) throw new OpError(exists, 409);
     const secret = await hashPassword(p.password);
     if (taken()) throw new OpError(exists, 409); // someone signed up with it while we were hashing
-    const u = { id, name, email, ...where, ...secret, createdAt: Date.now() };
+    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), ...(this.needsApproval() && { pending: true }) };
     this.storage.saveUsers([...this.storage.users(), u]);
     return u;
   }
@@ -71,16 +76,31 @@ export class Accounts {
     if (u.banned) throw new OpError('This account has been turned off by the site admin.', 403);
     return u;
   }
+  // New directors wait for a site admin, once there is one to approve them.
+  needsApproval() { return this.storage.users().some(u => u.admin); }
+  byId(id) { return this.storage.users().find(u => u.id === id) || (() => { throw new OpError('That account no longer exists.', 404); })(); }
+  patch(id, change) { this.storage.saveUsers(this.storage.users().map(u => (u.id === id ? { ...u, ...change } : u))); return this.byId(id); }
+  approve(id) { this.byId(id); this.patch(id, { pending: undefined }); }
+  async changePassword(id, next) {
+    checkPassword(next);
+    const secret = await hashPassword(next);
+    return this.patch(id, secret);
+  }
+  // A new random password, shown once to the admin who asked for it.
+  async resetPassword(id) {
+    if (this.byId(id).admin) throw new OpError('A site admin’s password can’t be reset here.', 403);
+    const password = randomPassword();
+    await this.changePassword(id, password);
+    return password;
+  }
   async checkPassword(u, password) {
     const { hash } = await hashPassword(String(password ?? '').slice(0, 200), u.salt);
     if (!same(hash, u.hash)) throw new OpError('That password is not right.', 403);
   }
   // Ends every sign-in and stops new ones. Unbanning needs the person to sign in again.
   ban(id, on) {
-    const u = this.storage.users().find(x => x.id === id);
-    if (!u) throw new OpError('That account no longer exists.', 404);
-    if (u.admin) throw new OpError('Site admins can’t be banned.', 403);
-    this.storage.saveUsers(this.storage.users().map(x => (x.id === id ? { ...x, banned: on ? x.banned || Date.now() : null } : x)));
+    if (this.byId(id).admin) throw new OpError('Site admins can’t be banned.', 403);
+    this.patch(id, { banned: on ? this.byId(id).banned || Date.now() : null });
   }
   deleteUser(id) { this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
   // A director's public list of meets has its own random address, made when they choose to share it.

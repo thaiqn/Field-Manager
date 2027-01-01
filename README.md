@@ -4,6 +4,7 @@ Live field-event scoring and results for track meets. One Node server serves the
 
 - `/` home, `/results.html` all meets, `/live.html` one meet for spectators, `/display.html` big screen
 - `/scoring.html` for officials, opened with a meet's 6-letter code
+- `/qr.html` a page to print with a QR code, for live results or for officials. Opened from Setup
 - `/director.html` and `/create-meet.html` for meet directors, who sign in with an account
 
 ## Run it on a computer (Node 22 or newer)
@@ -25,6 +26,8 @@ Run exactly one Machine: two would each hold different results. The server refus
 - `users.json`: director accounts, with scrambled (scrypt) passwords. `secret`: the sign-in key
 - These files hold emails and meet codes, so never post a backup publicly.
 
+- `admin-log.json`: the last 500 things site admins did, with account ids and meet names but no athletes' names
+
 Useful commands:
 
     fly ssh console -C "tar czf /tmp/backup.tgz -C /app data" && fly ssh sftp get /tmp/backup.tgz
@@ -32,18 +35,25 @@ Useful commands:
     fly ssh console -C "node /app/server/make-admin.js someone@example.com"   # add: remove, to undo
     fly ssh console -C "node /app/server/give-meet.js m-123 someone@example.com" && fly apps restart field-manager-nocyna
 
+To put back meets from a file made with Download backup (only adds missing meets), run `fly ssh sftp shell`, then `put backup.json /app/data/backup.json`, then:
+
+    fly ssh console -C "node /app/server/restore-backup.js /app/data/backup.json"
+    fly ssh console -C "rm /app/data/backup.json"
+    fly apps restart field-manager-nocyna
+
 ## Good to know
 
 - `public/privacy.html` must match how the app works. Update it if storage, backups (`snapshot_retention` in `fly.toml`) or outside services change.
 - Pages load only from this site (see the Content-Security-Policy in `server/index.js`). Fonts are in `public/fonts/`.
-- "Show initials only" and "Hide name" erase names from storage. Only the meet's director can use them.
-- Anyone who can open the site can create a director account. Directors can change only their own meets.
-- Site admins get `/admin.html`, where they can ban directors and delete any meet. Only `server/make-admin.js` makes one.
-- Passwords are reset only with the command above. The app sends no email.
+- "Show initials only" and "Hide name" erase names from storage. Only the meet's director or a site admin can use them.
+- Anyone who can open the site can create a director account. Once there is a site admin, new accounts must be approved on `/admin.html` before they can create meets. Directors can change only their own meets.
+- Site admins get `/admin.html`, where they can approve and ban directors, reset passwords, hide names, hand over or delete meets, download a backup and read the log. Only `server/make-admin.js` makes one.
+- Passwords are reset on `/admin.html` or with the command above. The app sends no email.
 - A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.
 
 ## Code
 
 - `shared/`: ranking, units, finals and every allowed change to a meet, used by both the server and the pages
 - `server/`: accounts, codes, saving, live updates. `client/`: the pages (React). `public/`: HTML and styles
+- `shared/roster.js` reads pasted or uploaded rosters
 - `public/places/` holds city names by state for suggestions, from kelvins/US-Cities-Database (MIT) plus some California cities it lacks. Section and league suggestions are in `client/places.js`.

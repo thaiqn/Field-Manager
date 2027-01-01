@@ -56,7 +56,7 @@ export function shortName(name) {
   return i < 1 ? initial : [initial, ...parts.slice(i)].join(' ');
 }
 export const HIDDEN_NAME = 'Athlete hidden';
-// Changes that cannot be undone: only the meet's director may make them.
+// Changes that cannot be undone: only the meet's director or a site admin may make them.
 export const OWNER_OPS = new Set(['useInitials', 'hideAthlete']);
 
 // 3 + 3 events: attempts 1–3 are on each flight, attempts 4–6 on the event (ev.finals.marks).
@@ -86,6 +86,13 @@ const flight = (s, a, type) => {
   if (type && f.type !== type) bad('Wrong kind of event');
   return f;
 };
+// Everywhere a meet lists this name with this school.
+export const sameAthlete = (s, { name, team }) => s.events.flatMap(ev => ev.flights.flatMap(f =>
+  f.athletes.filter(x => !x.hidden && x.name === name && x.team === team).map(x => ({ event: ev, flight: f, athlete: x }))));
+export const MAX_PER_FLIGHT = 100;
+const cleanName = (s, v) => { const n = text(v, 60, 'Name', true); return s.meet.initials ? shortName(n) : n; };
+const cleanTeam = v => text(v, 40, 'Team') || '—';
+const cleanBib = v => text(v, 20, 'Bib / league ID') || '—';
 const athlete = (f, id) => f.athletes.find(a => a.id === id) || bad('That athlete is no longer in this flight', 404);
 
 export function hasFinalsMarks(ev) {
@@ -206,7 +213,7 @@ const ops = {
     const ev = { id: uniqueId(s, a.id), name: text(a.name, 60, 'Event name', true), kind, recordM: null, flights: [] };
     if (kind === 'horizontal') Object.assign(ev, { format: attemptFormat(a.format), finalsSize: 9, finals: { athleteIds: null, marks: {} } });
     else ev.vertFormat = jumpOrder(a.format);
-    ev.flights.push(makeFlight(ev, uniqueId(s, a.flightId), kind === 'vertical' ? 'Varsity' : 'Flight 1'));
+    ev.flights.push(makeFlight(ev, uniqueId(s, a.flightId), text(a.flightName, 30, 'Flight name') || (kind === 'vertical' ? 'Varsity' : 'Flight 1')));
     s.events.push(ev);
     return { type: 'setup' };
   },
@@ -246,12 +253,28 @@ const ops = {
   },
   addAthlete(s, a) {
     const f = flight(s, a);
-    if (f.athletes.length >= 100) bad('This flight is full');
-    const name = text(a.name, 60, 'Name', true);
-    f.athletes.push({
-      id: uniqueId(s, a.id), name: s.meet.initials ? shortName(name) : name, team: text(a.team, 40, 'Team') || '—',
-      bib: text(a.bib, 20, 'Bib / league ID') || '—', seedM: num(a.seedM, 0, 120, 'Seed'),
-    });
+    if (f.athletes.length >= MAX_PER_FLIGHT) bad('This flight is full');
+    f.athletes.push({ id: uniqueId(s, a.id), name: cleanName(s, a.name), team: cleanTeam(a.team), bib: cleanBib(a.bib), seedM: num(a.seedM, 0, 120, 'Seed') });
+    return { type: 'setup' };
+  },
+  // Several at once, for a roster import. All of them are added or none are.
+  addAthletes(s, a) {
+    if (!Array.isArray(a.list) || !a.list.length || a.list.length > 200) bad('Add between 1 and 200 athletes at a time');
+    a.list.forEach(x => ops.addAthlete(s, x || {}));
+    return { type: 'setup' };
+  },
+  // Fixes an athlete's details. Marks stay, because they belong to the athlete's id. A field that isn't sent stays as it is.
+  // everywhere: also fix the name, school and bib wherever else this meet lists the same name and school.
+  editAthlete(s, a) {
+    const f = flight(s, a), who = athlete(f, a.athleteId), was = { name: who.name, team: who.team };
+    if (who.hidden && (a.name !== undefined || a.bib !== undefined)) bad('This athlete’s name was hidden and can’t be added back', 409);
+    const next = {
+      ...(a.name !== undefined && { name: cleanName(s, a.name) }),
+      ...(a.team !== undefined && { team: cleanTeam(a.team) }),
+      ...(a.bib !== undefined && { bib: cleanBib(a.bib) }),
+    };
+    if (a.everywhere === true && !who.hidden) sameAthlete(s, was).forEach(x => Object.assign(x.athlete, next));
+    Object.assign(who, next, a.seedM !== undefined && { seedM: num(a.seedM, 0, 120, 'Seed') });
     return { type: 'setup' };
   },
   removeAthlete(s, a) {

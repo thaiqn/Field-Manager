@@ -9,6 +9,7 @@ import { createServer } from '../server/index.js';
 import { applyOp, blankMeet } from '../shared/ops.js';
 import { rank } from '../client/suggest.js';
 import { shortName } from '../shared/ops.js';
+import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
 let n = 0;
@@ -306,4 +307,133 @@ test('site admin: only the server script makes one; bans sign out and lock meets
   script('boss@example.com', 'remove');
   assert.equal((await a.call('/admin', undefined, boss)).status, 403);
   await a.stop();
+});
+
+test('editing an athlete keeps their marks and can fix the same person in other events', async () => {
+  const a = await start(), m = await withMeet(a);
+  await a.op(m.id, 'addAthlete', { ...m.high, id: 'a-shot2', name: 'Shot Athlete', team: 'MHS', bib: '1', seedM: 1.5 }, m.official);
+  await a.op(m.id, 'recordMark', m.mark(12.5), m.official);
+  const edit = (args, who = m.official) => a.op(m.id, 'editAthlete', { ...m.shot, athleteId: 'a-shot1', ...args }, who);
+  assert.equal((await edit({ name: 'X' }, {})).status, 401);
+  let s = (await edit({ name: 'Shot Fixed', team: 'Los Altos', everywhere: true })).body;
+  const [shot, high] = s.events.map(e => e.flights[0]);
+  assert.deepEqual(shot.athletes[0], { id: 'a-shot1', name: 'Shot Fixed', team: 'Los Altos', bib: '1', seedM: 12 });
+  assert.equal(shot.marks['a-shot1'][0].v, 12.5);
+  assert.deepEqual(high.athletes.map(x => [x.name, x.seedM]), [['High Athlete', 1.4], ['Shot Fixed', 1.5]]);
+  s = (await edit({ seedM: 13, bib: '' })).body;
+  assert.equal(s.events[0].flights[0].athletes[0].seedM, 13); assert.equal(s.events[0].flights[0].athletes[0].bib, '—');
+  assert.equal(s.events[1].flights[0].athletes[1].bib, '1');
+  assert.equal((await edit({ name: ' ' })).status, 400);
+  await a.op(m.id, 'useInitials', {}, m.director);
+  assert.equal((await edit({ name: 'Anna Lee' })).body.events[0].flights[0].athletes[0].name, 'A. Lee');
+  await a.op(m.id, 'hideAthlete', { ...m.shot, athleteId: 'a-shot1' }, m.director);
+  assert.equal((await edit({ name: 'Back Again' })).status, 409);
+  assert.equal((await edit({ team: 'MHS' })).status, 200);
+  await a.stop();
+});
+
+test('a batch of athletes is added whole or not at all', async () => {
+  const a = await start(), m = await withMeet(a);
+  const one = (id, x) => ({ ...m.shot, id, name: 'New ' + id, team: '', bib: '', seedM: 0, ...x });
+  assert.equal((await a.op(m.id, 'addAthletes', { list: [one('a-new1'), one('a-new2', { name: '' })] }, m.official)).status, 400);
+  assert.equal((await a.op(m.id, 'addAthletes', { list: [] }, m.official)).status, 400);
+  assert.equal((await a.call('/meets/' + m.id)).body.events[0].flights[0].athletes.length, 1);
+  // The largest batch the page sends fits in one request.
+  const long = Array.from({ length: 99 }, (_, i) => one('a-' + 'x'.repeat(18) + String(i).padStart(2, '0'), { name: 'N'.repeat(60), team: 'T'.repeat(40), bib: 'B'.repeat(20) }));
+  assert.equal((await a.op(m.id, 'addAthletes', { list: long }, m.official)).status, 200);
+  assert.equal((await a.op(m.id, 'addAthletes', { list: [one('a-over')] }, m.official)).status, 400);
+  await a.stop();
+});
+
+test('roster import reads spreadsheets, seeds and event names, and says what it left out', () => {
+  const near = (s, m) => assert.ok(Math.abs(parseSeed(s).m - m) < 0.001, s + ' ' + parseSeed(s).m);
+  for (const s of ['16-04.75', '16\' 4.75"', '16’4.75”', '16ft 4.75in', '16-4 3/4']) near(s, 4.9974);
+  near('5.02m', 5.02); near('5-02', 1.5748); near('42\'', 12.8016);
+  assert.match(parseSeed('2-May').note, /date/); near('2-May', 1.5748);
+  for (const s of ['', 'NT', 'nm', '-']) assert.deepEqual(parseSeed(s), { m: 0 });
+  for (const s of ['16', '16-13', 'hello', '900-00']) { assert.equal(parseSeed(s).m, 0); assert.ok(parseSeed(s).note); }
+
+  const events = [
+    { id: 'e-lj', name: 'Girls Long Jump', flights: [{ id: 'f-1', name: 'Flight 1', athletes: [{ name: 'Already Here', team: 'MHS' }] }, { id: 'f-2', name: 'Flight 2', athletes: [] }] },
+    { id: 'e-hj', name: 'Boys High Jump', flights: [{ id: 'f-3', name: 'Varsity', athletes: [] }] },
+  ];
+  assert.equal(matchEvent(events, 'LJ', 'F').id, 'e-lj'); assert.equal(matchEvent(events, "Men's HJ").id, 'e-hj');
+  assert.equal(matchEvent(events, 'JV Girls Long Jump'), null); assert.equal(matchEvent(events, '100m', 'F'), null);
+
+  const csv = 'Last Name,First Name,School,Sex,Event,Flight,Seed\r\nLee,Anna,"High, Milpitas",F,Long Jump,2,16\' 4.75"\r\nHere,Already,MHS,F,LJ,,\r\nLee,Anna,"High, Milpitas",F,LJ,,\r\nPark,Jo,MHS,M,Discus,,120-06\r\nRun,Fast,MHS,M,100m,,11.20\r\n,,MHS,F,LJ,,\r\n';
+  const table = parseTable(csv), cols = guessColumns(table), labels = listEvents(table, cols, events);
+  assert.deepEqual(labels.map(l => [l.label, l.to, l.count]), [['F Long Jump', 'e-lj', 1], ['F LJ', 'e-lj', 3], ['M Discus', 'new', 1], ['M 100m', 'skip', 1]]);
+  const by = k => Object.fromEntries(labels.map(l => [l.key, l[k]]));
+  const r = readRoster(table, cols, { events, targets: by('to'), newNames: by('name') });
+  assert.deepEqual(r.entries.map(e => [e.name, e.team, e.target, e.flight]), [['Anna Lee', 'High, Milpitas', 'e-lj', { id: 'f-2' }], ['Jo Park', 'MHS', 'new', { name: '' }]]);
+  assert.deepEqual(r.problems.map(p => p.row), [3, 4, 7]); assert.equal(r.skipped, 1);
+
+  const plain = parseTable('Anna Lee\tMilpitas\n"Park, Jo"\tLos Altos'), c2 = guessColumns(plain);
+  assert.equal(c2.header, false);
+  assert.deepEqual(readRoster(plain, c2, { events, into: 'e-hj' }).entries.map(e => [e.name, e.team, e.flight.id]), [['Anna Lee', 'Milpitas', 'f-3'], ['Jo Park', 'Los Altos', 'f-3']]);
+});
+
+test('site admin: approval, password reset, handing over a meet, names, log, backup and restore', async () => {
+  const a = await start(), m = await withMeet(a);
+  const boss = await a.signUp('boss@example.com');
+  assert.ok(!(await a.call('/me', undefined, boss)).body.user.pending); // nobody waits until there is an admin
+  const script = (file, ...args) => execFileSync(process.execPath, ['server/' + file, ...args], { env: { ...process.env, DATA_DIR: a.dataDir }, stdio: 'pipe' }).toString();
+  script('make-admin.js', 'boss@example.com');
+  const act = (p, b, who = boss) => a.call('/admin/' + p, b, who);
+  const id = async email => (await a.call('/admin', undefined, boss)).body.users.find(u => u.email === email).id;
+
+  // Approval. Accounts from before keep working.
+  assert.equal((await a.call('/meets', MEET, m.director)).status, 200);
+  const late = await a.signUp('new@example.com'), newId = await id('new@example.com');
+  assert.equal((await a.call('/me', undefined, late)).body.user.pending, true);
+  assert.equal((await a.call('/me', undefined, boss)).body.waiting, 1);
+  assert.equal((await a.call('/meets', MEET, late)).status, 403);
+  await a.call('/profile', { name: 'New', school: 'S', city: 'C', state: 'CA', pending: false }, late);
+  assert.equal((await a.call('/meets', MEET, late)).status, 403);
+  assert.equal((await act('give-meet', { meet: m.id, user: newId })).status, 400);
+  for (const [p, b] of [['approve', { user: newId }], ['reset-password', { user: newId }], ['give-meet', { user: newId, meet: m.id }], ['backup', {}]]) {
+    assert.equal((await act(p, b, m.director)).status, 403); assert.equal((await act(p, b, {})).status, 401);
+  }
+  await act('approve', { user: newId });
+  assert.equal((await a.call('/meets', MEET, late)).status, 200);
+
+  // A reset signs them out. They can then choose their own password.
+  const { password } = (await act('reset-password', { user: newId })).body;
+  assert.equal((await a.call('/me', undefined, late)).body.user, null);
+  const again = await a.call('/signin', { email: 'new@example.com', password });
+  assert.equal(again.status, 200);
+  assert.equal((await act('reset-password', { user: await id('boss@example.com') })).status, 403);
+  const change = (old, next) => a.call('/account/password', { old, password: next }, { cookie: again.cookie });
+  assert.equal((await change('wrong-one', 'my-own-password')).status, 403);
+  assert.equal((await change(password, 'short')).status, 400);
+  const mine = { cookie: (await change(password, 'my-own-password')).cookie };
+  assert.equal((await a.call('/me', undefined, { cookie: again.cookie })).body.user, null);
+
+  // Handing over a meet keeps its code.
+  await act('give-meet', { meet: m.id, user: newId });
+  assert.deepEqual((await a.call('/me', undefined, mine)).body.owned.find(x => x.id === m.id), { id: m.id, code: m.code });
+  assert.equal((await a.op(m.id, 'useInitials', {}, m.director)).status, 401);
+
+  // Names on any meet, but nothing else without the code.
+  assert.equal((await a.op(m.id, 'recordMark', m.mark(9), boss)).status, 401);
+  assert.equal((await a.op(m.id, 'hideAthlete', { ...m.shot, athleteId: 'a-shot1' }, boss)).status, 200);
+  assert.equal((await a.op(m.id, 'useInitials', {}, boss)).body.events[1].flights[0].athletes[0].name, 'H. Athlete');
+
+  // Backup, delete, restore.
+  const backup = (await act('backup', {})).body, file = path.join(a.dataDir, 'up.json');
+  assert.ok(!JSON.stringify(backup).match(/hash|salt|@example/));
+  await act('delete-meet', { meet: m.id });
+  const view = (await a.call('/admin', undefined, boss)).body;
+  assert.deepEqual(view.log.map(e => e.what), ['delete-meet', 'backup', 'initials', 'hide-name', 'give-meet', 'reset-password', 'approve']);
+  assert.equal(view.log[0].meet, 'Home Meet');
+  assert.ok(!fs.readFileSync(path.join(a.dataDir, 'admin-log.json'), 'utf8').match(/Athlete|@|New/));
+  await a.stop();
+  fs.writeFileSync(file, JSON.stringify(backup));
+  assert.match(script('restore-backup.js', file), /1 restored/);
+  assert.match(script('restore-backup.js', file), /0 restored/);
+  fs.writeFileSync(file, JSON.stringify({ ...backup, meets: [{ code: 'ABCDEF', state: { meet: { id: '../x', name: 'x' }, events: [] } }] }));
+  assert.throws(() => script('restore-backup.js', file)); fs.rmSync(file);
+  const b = await start(a.dataDir);
+  assert.equal((await b.call('/unlock', { code: m.code })).body.id, m.id);
+  await b.stop();
 });

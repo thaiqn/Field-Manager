@@ -7,11 +7,11 @@ import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { applyOp, blankMeet, summarize, OpError, OWNER_OPS } from '../shared/ops.js';
 import { Storage } from './storage.js';
+import { newMeetCode } from './codes.js';
 import { Accounts, publicUser } from './accounts.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O: easier to read aloud
 const MAX_MEETS_PER_DIRECTOR = 200;
 
 // Allows `max` tries per address in each window.
@@ -32,13 +32,7 @@ export async function createServer({ dataDir, demo = false }) {
   const commit = rec => { storage.saveMeet(rec); meets.set(rec.state.meet.id, rec); };
   if (demo) await addDemo({ accounts, meets, commit });
 
-  const newCode = () => {
-    const used = new Set([...meets.values()].map(r => r.code));
-    for (;;) {
-      const c = Array.from({ length: 6 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
-      if (!used.has(c)) return c;
-    }
-  };
+  const newCode = () => newMeetCode(new Set([...meets.values()].map(r => r.code)));
 
   const app = express();
   app.disable('x-powered-by');
@@ -80,6 +74,8 @@ export async function createServer({ dataDir, demo = false }) {
     user: publicUser(u) || null,
     owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
     demo: demo ? DEMO_LOGIN : null,
+    approval: accounts.needsApproval(), // new directors wait for a site admin
+    ...(u && u.admin && { waiting: accounts.storage.users().filter(x => x.pending && !x.banned).length }),
   });
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
@@ -102,6 +98,12 @@ export async function createServer({ dataDir, demo = false }) {
   app.post('/api/profile', (req, res) => res.json(me(accounts.updateProfile(needUser(req).id, req.body || {}))));
 
   app.post('/api/my-list', (req, res) => res.json(me(accounts.shareList(needUser(req).id, (req.body || {}).on === true))));
+  app.post('/api/account/password', async (req, res) => {
+    const u = needUser(req), b = req.body || {};
+    signInTries.check(ip(req)); signInTries.count(ip(req));
+    await accounts.checkPassword(u, b.old);
+    signedIn(res, await accounts.changePassword(u.id, b.password)); // other devices are signed out
+  });
   app.post('/api/account/delete', async (req, res) => {
     const u = needUser(req), b = req.body || {};
     signInTries.check(ip(req)); signInTries.count(ip(req));
@@ -117,34 +119,65 @@ export async function createServer({ dataDir, demo = false }) {
 
   // ── Site admin: server/make-admin.js is the only way to become one ──
   const needAdmin = req => { const u = needUser(req); if (!u.admin) throw new OpError('Only a site admin can do that.', 403); return u; };
+  const log = (admin, what, { user: id, meet } = {}) => storage.addLog({ by: admin.id, what, ...(id && { user: id }), ...(meet && { meet: { id: meet.id, name: meet.name } }) });
   const adminView = () => {
+    const names = new Map(accounts.storage.users().map(u => [u.id, u.name])), nameOf = id => (id ? names.get(id) || 'a deleted account' : null);
     const recs = [...meets.values()].sort((a, b) => b.createdAt - a.createdAt);
     return {
       users: accounts.storage.users().map(u => ({
         id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, createdAt: u.createdAt,
-        admin: !!u.admin, banned: u.banned || null, meets: recs.filter(r => r.ownerId === u.id).length,
+        admin: !!u.admin, banned: u.banned || null, pending: !!u.pending, meets: recs.filter(r => r.ownerId === u.id).length,
       })).sort((a, b) => b.createdAt - a.createdAt),
       meets: recs.map(r => ({
         id: r.state.meet.id, name: r.state.meet.name, venue: r.state.meet.venue, date: r.state.meet.date, ownerId: r.ownerId, createdAt: r.createdAt,
-        events: r.state.events.length, athletes: r.state.events.reduce((n, e) => n + e.flights.reduce((k, f) => k + f.athletes.length, 0), 0),
+        events: r.state.events.length, athletes: r.state.events.reduce((n, e) => n + e.flights.reduce((k, f) => k + f.athletes.length, 0), 0), initials: !!r.state.meet.initials,
       })),
+      log: storage.log().slice(0, 200).map(e => ({ ts: e.ts, what: e.what, by: nameOf(e.by), user: nameOf(e.user), meet: e.meet ? e.meet.name : null })),
     };
   };
   app.get('/api/admin', (req, res) => { needAdmin(req); res.json(adminView()); });
   app.post('/api/admin/ban', (req, res) => {
-    needAdmin(req);
-    const { user: id, on } = req.body || {};
+    const admin = needAdmin(req), { user: id, on } = req.body || {};
     if (typeof on !== 'boolean') throw new OpError('Choose ban or unban.');
     accounts.ban(id, on);
     // They know their meets' codes, so those stop working too.
     if (on) for (const rec of [...meets.values()]) if (rec.ownerId === id) commit({ ...rec, code: newCode() });
+    log(admin, on ? 'ban' : 'unban', { user: id });
+    res.json(adminView());
+  });
+  app.post('/api/admin/approve', (req, res) => {
+    const admin = needAdmin(req), { user: id } = req.body || {};
+    accounts.approve(id);
+    log(admin, 'approve', { user: id });
+    res.json(adminView());
+  });
+  app.post('/api/admin/reset-password', async (req, res) => {
+    const admin = needAdmin(req), { user: id } = req.body || {};
+    const password = await accounts.resetPassword(id);
+    log(admin, 'reset-password', { user: id });
+    res.json({ ...adminView(), password });
+  });
+  app.post('/api/admin/give-meet', (req, res) => {
+    const admin = needAdmin(req), { user: id, meet } = req.body || {};
+    const rec = find(meet), to = accounts.byId(id);
+    if (to.banned) throw new OpError('That director is banned. Unban them first.');
+    if (to.pending) throw new OpError('Approve that director first.');
+    if (to.id === rec.ownerId) throw new OpError('That director already has this meet.');
+    commit({ ...rec, ownerId: to.id });
+    log(admin, 'give-meet', { user: id, meet: rec.state.meet });
     res.json(adminView());
   });
   app.post('/api/admin/delete-meet', (req, res) => {
-    needAdmin(req);
-    const id = (req.body || {}).meet;
-    find(id); eraseMeet(id);
+    const admin = needAdmin(req), id = (req.body || {}).meet, { meet } = find(id).state;
+    eraseMeet(id);
+    log(admin, 'delete-meet', { meet });
     res.json(adminView());
+  });
+  // Every meet, in the form restore-backup.js reads. No accounts or passwords.
+  app.post('/api/admin/backup', (req, res) => {
+    const admin = needAdmin(req);
+    log(admin, 'backup');
+    res.json({ app: 'field-events-live', version: 1, savedAt: new Date().toISOString(), meets: [...meets.values()].map(({ done, ...rec }) => rec) }); // eslint-disable-line no-unused-vars
   });
 
   // ── Meets: reading is open to everyone and never includes a code ──
@@ -161,6 +194,7 @@ export async function createServer({ dataDir, demo = false }) {
 
   app.post('/api/meets', (req, res) => {
     const u = needUser(req), b = req.body || {};
+    if (u.pending) throw new OpError('Your account is waiting for the site admin to approve it. You can create meets after that.', 403);
     if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
     if (!Array.isArray(b.events) || b.events.length > 60) throw new OpError('Pick at least one field event.');
     const id = 'm-' + crypto.randomBytes(6).toString('hex');
@@ -186,14 +220,17 @@ export async function createServer({ dataDir, demo = false }) {
 
   // ── Meets: changes need the meet's key or its director's sign-in ──
   app.post('/api/meets/:id/op', (req, res) => {
-    const rec = find(req.params.id); needScorer(req, rec);
-    const { id, op } = req.body || {};
-    if (op && OWNER_OPS.has(op.name) && !owns(req, rec)) throw new OpError('Only the meet’s director can do that.', 403);
+    const rec = find(req.params.id), { id, op } = req.body || {};
+    // A site admin may protect names on any meet, and nothing else without its code.
+    const u = user(req), names = !!op && OWNER_OPS.has(op.name), admin = names && u && u.admin && !owns(req, rec) ? u : null;
+    if (!admin) needScorer(req, rec);
+    if (names && !admin && !owns(req, rec)) throw new OpError('Only the meet’s director can do that.', 403);
     if (typeof id !== 'string' || !/^[\w-]{8,80}$/.test(id)) throw new OpError('Bad change id');
     if (!rec.done.includes(id)) { // a resend after a dropped connection is not applied twice
       const state = applyOp(rec.state, op, Date.now());
       commit({ ...rec, state, done: [...rec.done, id].slice(-2000) });
       broadcast(state);
+      if (admin) log(admin, op.name === 'useInitials' ? 'initials' : 'hide-name', { meet: state.meet });
     }
     res.json(find(req.params.id).state);
   });

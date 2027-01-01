@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR code — Field Events Live</title>
+<meta name="description" content="Field Events Live — live field-event scoring and results.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181818'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.5' fill='%23FDB814'/%3E%3Crect x='6' y='9' width='12' height='5' rx='1.5' fill='%230022FF'/%3E%3C/svg%3E">
+<link rel="preload" href="./fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="./theme.js"></script>
+<script type="module" src="./js/qr.js"></script>
+<link rel="stylesheet" href="./css/app.css">
+<link rel="stylesheet" href="./css/site.css">
+</head>
+<body>
+<main class="wrap-narrow qr-page">
+  <div class="page-bar">
+    <a class="back-link" id="qr-back" href="scoring.html">← Back to Setup</a>
+    <button type="button" class="btn btn-primary btn-sm" id="qr-print">Print</button>
+  </div>
+  <nav class="otabs qr-tabs" aria-label="Which QR code"><a id="qr-tab-live">Live results</a><a id="qr-tab-officials">Officials</a></nav>
+  <div id="root"></div>
+  <p class="qr-tip" id="qr-tip"></p>
+</main>
+</body>
+</html>

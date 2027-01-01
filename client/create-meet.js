@@ -34,7 +34,8 @@ store.loadList().then(prefill, () => {});
 
 const gate = () => {
   const user = auth.currentUser();
-  $('cm-main').hidden = !user; $('cm-gate').hidden = !!user;
+  const waiting = !!user && !!user.pending;
+  $('cm-main').hidden = !user || waiting; $('cm-gate').hidden = !!user; $('cm-wait').hidden = !waiting;
   prefill();
   if (user && user.school && !$('cm-venue').value) $('cm-venue').value = user.school;
 };

@@ -19,8 +19,8 @@ function fmtImperial(m, pad) {
   return ft + '-' + String(whole).padStart(2, '0') + fracStr;
 }
 function fmtMetric(m) { return m == null ? '' : m.toFixed(2); }
-function fmtMark(m, units) { return units === 'metric' ? fmtMetric(m) : fmtImperial(m); }
-function fmtHeight(m, units) { return units === 'metric' ? fmtMetric(m) : fmtImperial(m, false); }
+function fmtMark(m, units) { return m === 0 ? '—' : units === 'metric' ? fmtMetric(m) : fmtImperial(m); }
+function fmtHeight(m, units) { return m === 0 ? '—' : units === 'metric' ? fmtMetric(m) : fmtImperial(m, false); }
 function unitSuffix(units) { return units === 'metric' ? 'm' : 'ft-in'; }
 
 // ── Horizontal events (jumps for distance + throws) ──────────
