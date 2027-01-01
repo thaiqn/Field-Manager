@@ -186,14 +186,18 @@ const ops = {
     Object.assign(athlete(flight(s, a), a.athleteId), { name: HIDDEN_NAME, bib: '—', hidden: true });
     return { type: 'setup' };
   },
-  // School name colour on results: a hex colour, or null for the default.
+  // School colours on results. `hex` colours the name, or null goes back to the default.
+  // `hex2` is an optional second colour; when a page doesn't send it, it stays as it is.
   setTeamColor(s, a) {
     const team = text(a.team, 40, 'School', true);
-    if (a.hex != null && !/^#[0-9a-f]{6}$/i.test(a.hex)) bad('Unknown color');
-    const colors = new Map(Object.entries(s.meet.teamColors || {}));
+    for (const c of [a.hex, a.hex2]) if (c != null && !/^#[0-9a-f]{6}$/i.test(c)) bad('Unknown color');
+    const colors = new Map(Object.entries(s.meet.teamColors || {})), second = new Map(Object.entries(s.meet.teamColors2 || {}));
     if (a.hex) colors.set(team, a.hex); else colors.delete(team);
+    if (a.hex2) second.set(team, a.hex2); else if (a.hex2 === null) second.delete(team);
+    if (!a.hex || (second.get(team) || '').toLowerCase() === a.hex.toLowerCase()) second.delete(team);
     if (colors.size > 200) bad('Too many school colors');
     s.meet.teamColors = Object.fromEntries(colors);
+    s.meet.teamColors2 = Object.fromEntries(second);
     return { type: 'meet' };
   },
   addEvent(s, a) {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Field Events Live: live scoring and results for jumps and throws</title>
-<meta name="description" content="Officials score field events on a phone. Everyone else sees the ranking change right away. No account needed to watch.">
+<meta name="description" content="No timing software. Officials score field events from their phones and everyone sees the ranking change right away.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181818'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.5' fill='%23FDB814'/%3E%3Crect x='6' y='9' width='12' height='5' rx='1.5' fill='%230022FF'/%3E%3C/svg%3E">
 <link rel="preload" href="./fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script src="./theme.js"></script>
@@ -31,10 +31,14 @@
 <main id="main" data-screen-label="Home">
   <section class="lp-hero">
     <div class="lp-wrap">
-      <p class="lp-now" id="live-now" aria-live="polite">Live results for jumps and throws</p>
-      <h1>Every mark, <span>the moment it&nbsp;lands.</span></h1>
+      <div class="lp-now" id="live-now">
+        <p class="lp-now-k">Live results for jumps and throws</p>
+        <div class="lp-tick" hidden><div class="lp-track"><ul class="lp-chips"></ul></div></div>
+        <button type="button" class="lp-pause" hidden>Pause</button>
+      </div>
+      <h1><span>Live field results.</span> <span>No timing software.</span></h1>
       <div class="lp-lead">
-      <p class="lp-dek">Officials score each attempt on a phone at the pit. Parents, coaches and athletes see the ranking change right away.</p>
+      <p class="lp-dek">It’s this simple: officials score from their phones, and everyone sees the ranking change right away. There’s no app to install.</p>
       <div class="lp-cta">
         <a class="lp-btn lp-btn-main" href="results.html">Watch live results</a>
         <a class="lp-btn" href="scoring.html#access" data-score>Score a meet</a>
@@ -60,14 +64,14 @@
     <h2 id="ways-t">Pick your way in</h2>
     <div class="lp-ways">
       <div><h3>Watching</h3><p>Nothing to install and no account. Open the meet and follow every attempt.</p><a href="results.html">Live results</a></div>
-      <div><h3>Scoring</h3><p>Type the code from your meet director, pick your event and start entering marks.</p><a href="scoring.html#access" data-score>Enter a meet code</a></div>
-      <div><h3>Running the meet</h3><p>Create the meet, add your athletes and hand the code to your officials.</p><a href="create-meet.html">Create a meet</a></div>
+      <div><h3>Scoring</h3><p>Use the phone you already have. Type the meet code, pick your event and start entering marks.</p><a href="scoring.html#access" data-score>Enter a meet code</a></div>
+      <div><h3>Running the meet</h3><p>No timing software to buy or learn. Create the meet, add athletes and share the code.</p><a href="create-meet.html">Create a meet</a></div>
     </div>
   </section>
 
   <section class="lp-sec lp-tint" id="how" aria-labelledby="how-t">
     <div class="lp-wrap">
-      <h2 id="how-t">How a meet runs</h2>
+      <h2 id="how-t">Three steps, all in a browser</h2>
       <ol class="lp-steps">
         <li>
           <div class="lp-vis lp-vis-ev" aria-hidden="true"><span class="on">Long Jump</span><span class="on">High Jump</span><span>Triple Jump</span><span class="on">Shot Put</span><span>Discus</span><span>Pole Vault</span></div>
@@ -75,11 +79,11 @@
         </li>
         <li>
           <div class="lp-vis lp-vis-code" aria-hidden="true"><b>M</b><b>H</b><b>S</b><b>J</b><b>V</b><b>K</b></div>
-          <h3>Share the code</h3><p>Each meet has its own six-letter code. Only your officials need it.</p>
+          <h3>Share the code</h3><p>Officials type six letters on their phones and they’re in. They don’t need an account.</p>
         </li>
         <li>
           <div class="lp-vis lp-vis-rank" aria-hidden="true"><span><i>1</i>Patel<b>17-08.25</b></span><span class="up"><i>2</i>Lee<b>16-11.50</b></span><span><i>3</i>Alvarez<b>16-10.00</b></span></div>
-          <h3>Score each attempt</h3><p>Save a mark and the ranking updates on every open screen. Nobody has to refresh.</p>
+          <h3>Score from a phone</h3><p>Save a mark and the ranking updates on every open screen. Nobody has to refresh.</p>
         </li>
       </ol>
     </div>
@@ -134,6 +138,7 @@
   <section class="lp-sec lp-wrap lp-faq" id="questions" aria-labelledby="faq-t">
     <h2 id="faq-t">Questions</h2>
     <div>
+      <details><summary>Do I need timing software or special equipment?</summary><p>No. Officials score in the browser on their own phones, and you set up the meet in a browser too. If you already use Hy-Tek Meet Manager, you can export results to it.</p></details>
       <details><summary>Do spectators need an account?</summary><p>No. Anyone can open <a href="results.html">Live results</a> in a phone or computer browser. Only meet directors have accounts.</p></details>
       <details><summary>What if a phone loses its signal?</summary><p>The official keeps scoring. Each change is saved on that phone and sent when the connection comes back, as long as the page stays open or is opened again on the same phone.</p></details>
       <details><summary>Who can change results?</summary><p>The meet’s director, and officials who have entered its code. The director can change the code at any time, which locks out anyone using the old one.</p></details>
@@ -145,7 +150,7 @@
   <section class="lp-end" aria-labelledby="end-t">
     <div class="lp-wrap">
       <h2 id="end-t">Set up your next meet</h2>
-      <p>Create a director account, add your events and share the code.</p>
+      <p>No timing software. Just a code, and the phones your officials already have.</p>
       <div class="lp-cta"><a class="lp-btn lp-btn-gold" href="create-meet.html">Create a meet</a><a class="lp-btn lp-btn-dark" href="results.html">Watch live results</a></div>
     </div>
   </section>

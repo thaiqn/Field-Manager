@@ -78,11 +78,16 @@ function teamColor(team) {
   let h = 0; for (let i = 0; i < team.length; i++) h = (h * 31 + team.charCodeAt(i)) >>> 0;
   return TEAM_FALLBACK[h % TEAM_FALLBACK.length];
 }
+// Both school colours, exactly as chosen, in front of the name. Shown only when a second colour is set.
+function TeamFlag({ team }) {
+  const c = customTeamColor(team), c2 = (S.get().meet.teamColors2 || {})[team];
+  return c && c2 ? <span className="team-flag" aria-hidden="true" style={{ '--c1': c, '--c2': c2 }}></span> : null;
+}
 // A school name on the page background: uses the director's colour, made readable in both themes.
 function TeamName({ team }) {
   const c = customTeamColor(team);
   if (!c) return team;
-  return <span className="team-ink" style={{ '--team-l': readableOn(c, TEAM_BG.light), '--team-d': readableOn(c, TEAM_BG.dark) }}>{team}</span>;
+  return <span className="team-ink" style={{ '--team-l': readableOn(c, TEAM_BG.light), '--team-d': readableOn(c, TEAM_BG.dark) }}><TeamFlag team={team} />{team}</span>;
 }
 function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 
@@ -317,7 +322,7 @@ function NextCell({ label, athlete, note }) {
       <div className="hero-next-k">{label}{athlete && note ? <span className="hero-next-note"> · {note}</span> : null}</div>
       <div className="hero-next-v">
         {athlete ? athlete.name : '—'}
-        {athlete && <small style={{ color: teamColor(athlete.team) }}>{athlete.team}</small>}
+        {athlete && <small style={{ color: teamColor(athlete.team) }}><TeamFlag team={athlete.team} />{athlete.team}</small>}
       </div>
     </div>
   );
@@ -885,5 +890,5 @@ export {
   useMeetState, useUnits, flightStatus, eventStatus, horizQueue, athleteById,
   SiteFooter, PLACE_LABELS, useDirector, DirectorLink, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
   AppTop, ThemeToggle, SegUnits, Chips, Badge, Badges, attInfo, bestIdxOf, HeroCard, HorizBoard, VertBoard,
-  useJustIn, JustInBar, justInWhat, LINGER_MS, finalsFlight, eventFlights, finalistIds, teamColor, TeamName, readableOn, TEAM_BG, contrast, hexToRgb, upcomingAthletes, combineFlights, canCombine, BOARD_SORTS, ordinal,
+  useJustIn, JustInBar, justInWhat, LINGER_MS, finalsFlight, eventFlights, finalistIds, teamColor, TeamName, TeamFlag, readableOn, TEAM_BG, contrast, hexToRgb, upcomingAthletes, combineFlights, canCombine, BOARD_SORTS, ordinal,
 };

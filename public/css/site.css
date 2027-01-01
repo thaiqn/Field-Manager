@@ -54,3 +54,22 @@
 .director-grid .form-hint a { color: var(--link); }
 .dir-row { align-items: start; }
 @media (max-width: 599px) { .setup-row > .form-field:first-child { flex-basis: 100% !important; } }
+
+/* Top bar: every button looks the same; only the chosen unit is filled in. */
+.btn-director, .btn-display { color: var(--sb-ink); background: var(--sb-surface); border-color: var(--sb-border); font-weight: 600; }
+.btn-director:hover, .btn-display:hover { background: var(--sb-surface-2); opacity: 1; }
+.app-top-actions > .btn-director, .app-top-actions > .btn-display, .app-top-actions > .theme-toggle, .app-top-actions > .btn-officials { border: 1px solid var(--sb-border); background-color: var(--sb-surface); }
+.app-top-actions > .btn-director:hover, .app-top-actions > .btn-display:hover, .app-top-actions > .theme-toggle:hover, .app-top-actions > .btn-officials:hover { background-color: var(--sb-surface-2); }
+.btn-display:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.seg button { white-space: nowrap; }
+.app-top-actions > .seg { min-width: 92px; flex-shrink: 0; }
+
+/* School colors */
+.team-flag { display: inline-block; width: .8em; height: .8em; margin-right: .4em; vertical-align: -.06em; border-radius: 2px; background: linear-gradient(90deg, var(--c1) 50%, var(--c2) 50%); box-shadow: 0 0 0 1px #8888; }
+.school-slot { display: inline-flex; align-items: center; gap: 2px; }
+.school-slot.is-off { opacity: .45; }
+.setup-card .school-color input.is-empty { opacity: .35; }
+.school-drop { width: 32px; height: 32px; border: 0; background: none; color: var(--sb-gray); font-size: 13px; cursor: pointer; }
+.school-swatch { width: 30px; height: 30px; font: 800 13px/1 var(--font-body); }
+.school-preview .team-flag { width: 9px; height: 9px; padding: 0; margin-right: 5px; border-radius: 2px; vertical-align: 0; }
+@media (max-width: 599px) { .school-preview { flex-wrap: wrap; } .school-preview > span { max-width: 100%; } .lock-banner { flex-wrap: wrap; } }

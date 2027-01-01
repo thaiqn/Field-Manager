@@ -7,7 +7,7 @@ import { marks as M } from '../shared/marks.js';
 import { store as S, boot } from './store.js';
 import {
   useMeetState, useUnits, ThemeToggle, flightStatus, eventStatus, horizQueue, athleteById,
-  attInfo, bestIdxOf, upcomingAthletes, teamColor, TeamName, ordinal, Badges, eventFlights,
+  attInfo, bestIdxOf, upcomingAthletes, teamColor, TeamName, TeamFlag, ordinal, Badges, eventFlights,
   useJustIn, JustInBar, justInWhat, finalsFlight, fiveAliveInfo, AliveTag, DirectorLink,
 } from './shared-ui.jsx';
 
@@ -63,7 +63,7 @@ function SideCard({ label, note, athlete, children, stats }) {
       <div className="dsp-side-k">{label}{athlete && note ? <span className="dsp-side-note"> · {note}</span> : null}</div>
       {athlete ? (
         <React.Fragment>
-          <div className="dsp-side-name">{athlete.name} <span className="dsp-side-team" style={{ color: teamColor(athlete.team) }}>{athlete.team}</span></div>
+          <div className="dsp-side-name">{athlete.name} <span className="dsp-side-team" style={{ color: teamColor(athlete.team) }}><TeamFlag team={athlete.team} />{athlete.team}</span></div>
           {stats && <dl className="dsp-stats">{stats.map(([k, v]) => (
             <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
           ))}</dl>}

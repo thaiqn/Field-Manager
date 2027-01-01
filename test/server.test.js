@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createServer } from '../server/index.js';
+import { applyOp, blankMeet } from '../shared/ops.js';
 import { rank } from '../client/suggest.js';
 import { shortName } from '../shared/ops.js';
 
@@ -250,4 +251,16 @@ test('suggestions match the start of a name first, then later words and notes', 
   assert.deepEqual(rank(o, 'santa cl').map(x => x.value), ['SCVAL']);
   assert.equal(rank(o, '').length, 5);
   assert.deepEqual(rank(Array(50).fill(o[0]), ''), []);
+});
+
+test('a school can have up to two colors', () => {
+  let s = blankMeet('m-colors', { name: 'Home Meet' });
+  const set = args => { s = applyOp(s, { name: 'setTeamColor', args: { team: 'MHS', ...args } }, 1); return [s.meet.teamColors.MHS, s.meet.teamColors2.MHS]; };
+  assert.deepEqual(set({ hex: '#111111', hex2: '#FFCC00' }), ['#111111', '#FFCC00']);
+  assert.deepEqual(set({ hex: '#222222' }), ['#222222', '#FFCC00']); // an older open page sends one color
+  assert.deepEqual(set({ hex: '#222222', hex2: null }), ['#222222', undefined]);
+  assert.deepEqual(set({ hex: '#aabbcc', hex2: '#AABBCC' }), ['#aabbcc', undefined]);
+  set({ hex: '#111111', hex2: '#FFCC00' });
+  assert.deepEqual(set({ hex: null }), [undefined, undefined]);
+  assert.throws(() => set({ hex: '#111111', hex2: 'red;x' }));
 });

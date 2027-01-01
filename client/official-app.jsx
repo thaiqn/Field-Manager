@@ -8,7 +8,7 @@ import { SuggestField, StateField } from './place-fields.jsx';
 import { store as S, boot } from './store.js';
 import { hytek } from './hytek-export.js';
 import {
-  SiteFooter, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, eventFlights, finalsFlight,
+  SiteFooter, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, contrast, hexToRgb, eventFlights, finalsFlight,
   HorizBoard, VertBoard, flightStatus, eventStatus, horizQueue, athleteById,
 } from './shared-ui.jsx';
 
@@ -339,19 +339,21 @@ function SchoolsCard({ state }) {
     const t = (a.team || '').trim(); if (t && t !== '—') counts[t] = (counts[t] || 0) + 1;
   })));
   const schools = Object.keys(counts).sort((a, b) => a.localeCompare(b));
-  const colors = state.meet.teamColors || {};
+  const first = state.meet.teamColors || {}, second = state.meet.teamColors2 || {};
   return (
     <div className="setup-card" data-screen-label="Schools">
       <h3 className="setup-title">Schools</h3>
       <p className="lock-dek" style={{ margin: 0 }}>
-        Choose a color for each school's name on the results, the leaderboards and the Display.
-        Colors are lightened or darkened automatically where needed so names stay readable in light and dark mode.
+        Pick up to 2 colors per school. Color 1 is used for the school’s name on results and the Display, and is lightened or darkened where needed to stay readable. With 2 colors, both also show as a small flag beside the name.
       </p>
       {!schools.length && <div className="empty-note">No schools yet. They appear here as you add athletes.</div>}
       <ul className="school-list">
         {schools.map(t => {
-          const c = colors[t] || null;
+          const picked = [first[t], second[t]].filter(Boolean), c = picked[0] || null;
           const id = 'sc-' + t.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+          const at = hex => picked.findIndex(x => x.toUpperCase() === hex.toUpperCase());
+          const put = (i, hex) => S.setTeamColors(t, Object.assign([...picked], { [i]: hex }));
+          const drop = i => S.setTeamColors(t, picked.filter((_, n) => n !== i));
           return (
             <li key={t} className="school-row">
               <div className="school-id">
@@ -359,25 +361,34 @@ function SchoolsCard({ state }) {
                 <span className="school-n">{counts[t]} {counts[t] === 1 ? 'athlete' : 'athletes'}{c ? '' : ' · default color'}</span>
               </div>
               <div className="school-preview" aria-hidden="true">
-                <span className="sp-light" style={{ color: c ? readableOn(c, TEAM_BG.light) : '#181818' }}>{t}</span>
-                <span className="sp-dark" style={{ color: c ? readableOn(c, TEAM_BG.dark) : '#F2F2F2' }}>{t}</span>
-                <span className="sp-strip" style={{ color: teamColor(t) }}>{t}</span>
+                <span className="sp-light" style={{ color: c ? readableOn(c, TEAM_BG.light) : '#181818' }}><TeamFlag team={t} />{t}</span>
+                <span className="sp-dark" style={{ color: c ? readableOn(c, TEAM_BG.dark) : '#F2F2F2' }}><TeamFlag team={t} />{t}</span>
+                <span className="sp-strip" style={{ color: teamColor(t) }}><TeamFlag team={t} />{t}</span>
               </div>
               <div className="school-pick">
-                <label className="school-color" htmlFor={id}>
-                  <input id={id} type="color" value={c || '#888888'} onChange={e => S.setTeamColor(t, e.target.value)} />
-                  <span>Custom<span className="sr-only"> color for {t}</span></span>
-                </label>
-                <div className="school-presets" role="group" aria-label={'Preset colors for ' + t}>
-                  {SCHOOL_PRESETS.map(([n, hex]) => (
-                    <button
-                      key={hex} type="button" className={'school-swatch' + (c && c.toUpperCase() === hex ? ' on' : '')}
-                      style={{ background: hex }} aria-label={n} aria-pressed={!!c && c.toUpperCase() === hex}
-                      title={n} onClick={() => S.setTeamColor(t, hex)}
-                    />
-                  ))}
+                {[0, 1].map(i => (
+                  <span className={'school-slot' + (i > picked.length ? ' is-off' : '')} key={i}>
+                    <label className="school-color" htmlFor={id + '-' + i}>
+                      <input id={id + '-' + i} type="color" className={picked[i] ? '' : 'is-empty'} disabled={i > picked.length} value={picked[i] || '#888888'} onChange={e => put(i, e.target.value)} />
+                      <span>Color {i + 1}<span className="sr-only"> for {t}{picked[i] ? '' : ', not set'}</span></span>
+                    </label>
+                    {i === 1 && picked[1] && <button type="button" className="school-drop" aria-label={'Remove color 2 for ' + t} onClick={() => drop(1)}>✕</button>}
+                  </span>
+                ))}
+                <div className="school-presets" role="group" aria-label={'Preset colors for ' + t + ', up to 2'}>
+                  {SCHOOL_PRESETS.map(([n, hex]) => {
+                    const i = at(hex);
+                    return (
+                      <button
+                        key={hex} type="button" className={'school-swatch' + (i >= 0 ? ' on' : '')}
+                        style={{ background: hex, color: contrast(hexToRgb(hex), [255, 255, 255]) >= 4.5 ? '#fff' : '#181818' }}
+                        aria-label={n + (i >= 0 ? ', color ' + (i + 1) : '')} aria-pressed={i >= 0} title={n}
+                        onClick={() => (i >= 0 ? drop(i) : put(Math.min(picked.length, 1), hex))}
+                      >{i >= 0 ? i + 1 : ''}</button>
+                    );
+                  })}
                 </div>
-                <button type="button" className="link-btn school-reset" disabled={!c} onClick={() => S.setTeamColor(t, null)}>Reset</button>
+                <button type="button" className="link-btn school-reset" disabled={!c} onClick={() => S.setTeamColors(t, [])}>Reset</button>
               </div>
             </li>
           );
@@ -844,7 +855,7 @@ function OfficialApp() {
           <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg>
           Display<span className="sr-only"> (opens in a new tab)</span>
         </a>
-        <a className="btn btn-accent btn-sm" onClick={() => S.openMeet(state.meet.id)} href={'live.html#meet=' + state.meet.id + (event ? '&event=' + event.id : '') + (flight ? '&flight=' + flight.id : '')}>Live view</a>
+        <a className="btn-display" onClick={() => S.openMeet(state.meet.id)} href={'live.html#meet=' + state.meet.id + (event ? '&event=' + event.id : '') + (flight ? '&flight=' + flight.id : '')}>Live view</a>
       </React.Fragment>}>
         <SegUnits units={units} onChange={setUnits} />
       </AppTop>

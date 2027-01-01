@@ -227,7 +227,7 @@ export const store = {
     if (name === old.name && venue === old.venue && date === old.date && !Object.keys(where).length) return true;
     return send('updateMeet', { name, venue, date, dateISO: isoOf(date, old), ...where });
   },
-  setTeamColor: (team, hex) => send('setTeamColor', { team, hex }),
+  setTeamColors: (team, [hex = null, hex2 = null]) => send('setTeamColor', { team, hex, hex2 }),
   addEvent: (name, kind, format) => send('addEvent', { id: 'e-' + uid(), flightId: 'f-' + uid(), name, kind, format }),
   addFlight: (eid, name) => send('addFlight', { eid, id: 'f-' + uid(), name }),
   setEventFormat: (eid, format) => send('setEventFormat', { eid, format }),
