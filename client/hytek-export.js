@@ -1,10 +1,8 @@
-// hytek.js — results export in Hy-Tek's semi-colon delimited format.
-// Imports into Track & Field Meet Manager 6.0 via
+// hytek-export.js — results export in Hy-Tek's semi-colon delimited format.
+// Imports into Track & Field Meet Manager via
 // File / Import / Semi-Colon Delimited Rosters/Entries File.
-// Spec: H header record + one 33-field E record per individual field-event
-// result. Ported from the design prototype's hytek-export.js.
-
-import * as M from '../shared/marks.js';
+// Spec: H header record + one 33-field E record per individual field-event result.
+import { marks as M } from '../shared/marks.js';
 
 // English field mark per Hy-Tek examples: 12'10.25, 14'10, 11'
 function hyMark(meters, units) {
@@ -77,41 +75,45 @@ function eRecord({ evNum, ev, flightIdx, flightName, row, units }) {
 }
 
 // Overall places for multi-flight horizontal events: rank the union.
-export function buildResults(meet, units) {
-  const info = meet.meet;
+function buildResults(state, units) {
   const lines = [];
-  lines.push(['H', clean(info.name, 45), hyDate(info.date), hyDate(info.date),
+  lines.push(['H', clean(state.meet.name, 45), hyDate(state.meet.date), hyDate(state.meet.date),
     'Field Events Live (prototype)', hyDate(new Date().toDateString()),
-    clean(info.venue, 100)].join(';'));
+    clean(state.meet.venue, 100)].join(';'));
 
-  meet.events.forEach((ev, ei) => {
+  state.events.forEach((ev, ei) => {
     const evNum = ei + 1;
     if (ev.kind === 'horizontal') {
+      // 3+3 finals: attempts 1–3 on the flight, 4–6 for finalists on the event
+      const fin = ev.format === 'final3' && ev.finals && ev.finals.athleteIds ? ev.finals.marks || {} : null;
+      const all = (fl, id) => fin && fin[id] ? (fl.marks[id] || []).slice(0, 3).concat([null, null, null]).slice(0, 3).concat(fin[id]) : (fl.marks[id] || []);
+      // union ranking across flights for overall place
       const union = [];
       const unionMarks = {};
       ev.flights.forEach(fl => fl.athletes.forEach(a => {
         union.push(a);
-        unionMarks[a.id] = fl.marks[a.id] || [];
+        unionMarks[a.id] = all(fl, a.id);
       }));
       const overall = M.rankHorizontal(union, unionMarks);
       const overallPlace = {};
       overall.forEach(r => { overallPlace[r.athlete.id] = r.place; });
 
-      ev.flights.forEach((fl, fidx) => {
-        M.rankHorizontal(fl.athletes, fl.marks).forEach(r => {
-          const attempted = (fl.marks[r.athlete.id] || []).some(e => e);
-          if (!attempted) return;
+      ev.flights.forEach((fl, fi) => {
+        const flMarks = {}; fl.athletes.forEach(a => { flMarks[a.id] = all(fl, a.id); });
+        M.rankHorizontal(fl.athletes, flMarks).forEach(r => {
+          const attempted = (flMarks[r.athlete.id] || []).some(e => e);
+          if (!attempted) return; // no result to report
           r.overallPlace = overallPlace[r.athlete.id];
-          lines.push(eRecord({ evNum, ev, flightIdx: fidx, flightName: fl.name, row: r, units }));
+          lines.push(eRecord({ evNum, ev, flightIdx: fi, flightName: fl.name, row: r, units }));
         });
       });
     } else {
-      ev.flights.forEach((fl, fidx) => {
+      ev.flights.forEach((fl, fi) => {
         M.rankVertical(fl.athletes, fl.heights, fl.attempts).forEach(r => {
           const attempted = Object.keys(fl.attempts[r.athlete.id] || {}).length > 0;
           if (!attempted) return;
           r.overallPlace = r.place;
-          lines.push(eRecord({ evNum, ev, flightIdx: fidx, flightName: fl.name, row: r, units }));
+          lines.push(eRecord({ evNum, ev, flightIdx: fi, flightName: fl.name, row: r, units }));
         });
       });
     }
@@ -119,4 +121,16 @@ export function buildResults(meet, units) {
   return lines.join('\r\n') + '\r\n';
 }
 
-export { hyMark, eventCode };
+function download(state, units) {
+  const text = buildResults(state, units);
+  const blob = new Blob([text], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = state.meet.name.replace(/[^\w]+/g, '-').toLowerCase() + '-hytek-results.txt';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  return text;
+}
+
+export const hytek = { buildResults, download, hyMark, eventCode };

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create a meet — Field Events Live</title>
+<meta name="description" content="Field Events Live — live field-event scoring and results.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181818'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.5' fill='%23FDB814'/%3E%3Crect x='6' y='9' width='12' height='5' rx='1.5' fill='%230022FF'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<script src="./theme.js"></script>
+<script type="module" src="./js/create-meet.js"></script>
+<link rel="stylesheet" href="./css/create-meet.css">
+</head>
+<body>
+<main class="wrap-narrow" data-screen-label="Create a meet">
+  <div class="page-bar">
+    <a class="back-link" href="scoring.html">← Back to scoring</a>
+    <span class="slot-row"><span data-director-slot></span><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark mode">Dark</button></span>
+  </div>
+  <h1 class="page-title">Create a meet</h1>
+  <p class="page-dek">For meet directors. Set up the meet here, then share its code with your officials so they can score.</p>
+
+  <section class="director cm-gate" id="cm-gate" aria-labelledby="cm-gate-title" hidden>
+    <div class="director-body">
+      <h2 class="director-t" id="cm-gate-title">Sign in to create a meet</h2>
+      <p class="director-d">Meets belong to a meet director account, so you can find them again and score them without a code.</p>
+      <div class="director-foot">
+        <a class="btn btn-primary" id="cm-signin" href="director.html">Sign in or create an account →</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="director" id="cm-main" hidden aria-labelledby="director-title" data-screen-label="Create a meet">
+    <div class="director-head">
+      <div class="director-k">Step 1 of 2</div>
+      <h2 class="director-t" id="director-title">Meet details</h2>
+      <p class="director-d">Name the meet and pick its field events. Next you'll add athletes in Setup.</p>
+    </div>
+
+    <form class="director-body" id="create-meet" novalidate>
+      <div class="director-grid">
+        <div class="form-field full">
+          <label for="cm-name">Meet name</label>
+          <input id="cm-name" name="name" placeholder="Los Altos @ Milpitas" autocomplete="off" required>
+        </div>
+        <div class="form-field">
+          <label for="cm-venue">Venue</label>
+          <input id="cm-venue" name="venue" placeholder="Milpitas High School" autocomplete="off">
+        </div>
+        <div class="form-field">
+          <label for="cm-date">Date</label>
+          <input id="cm-date" name="date" type="date">
+        </div>
+      </div>
+
+      <fieldset class="ev-set">
+        <legend>Field events</legend>
+        <div id="cm-events"></div>
+      </fieldset>
+
+      <p class="director-err" id="cm-err" role="alert"></p>
+
+      <div class="director-foot">
+        <button type="submit" class="btn btn-primary">Create meet →</button>
+        <p class="director-fine">Each meet gets its own officials code. Share it only with your field officials.</p>
+      </div>
+    </form>
+
+    <div class="director-done" id="create-done" hidden>
+      <div class="director-k">Meet created</div>
+      <div class="done-name" id="done-name"></div>
+      <div class="done-meta" id="done-meta"></div>
+      <div class="done-code-k">Officials access code: share it with your field judges</div>
+      <div class="done-code" id="done-code"></div>
+      <div class="done-actions">
+        <a class="btn btn-primary btn-sm" id="done-setup" href="scoring.html">Go to Setup →</a>
+        <a class="btn btn-outline btn-sm" id="done-live" href="live.html">View live results</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="create-another">Create another</button>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

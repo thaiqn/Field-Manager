@@ -1,0 +1,78 @@
+// accounts.js: meet director accounts, passwords and signed tokens.
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import { OpError } from '../shared/ops.js';
+import { US_STATES } from '../shared/us-states.js';
+
+const scrypt = promisify(crypto.scrypt);
+const SESSION_DAYS = 90;
+const clean = (v, max) => String(v ?? '').trim().slice(0, max);
+
+export async function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: (await scrypt(String(password), salt, 32, { N: 32768, r: 8, maxmem: 64 * 1024 * 1024 })).toString('hex') };
+}
+export function checkPassword(password) {
+  if (typeof password !== 'string' || password.length < 8) throw new OpError('Use at least 8 characters for the password.');
+  if (password.length > 200) throw new OpError('That password is too long.');
+}
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+function profile(p) {
+  const school = clean(p.school, 80), city = clean(p.city, 60), state = clean(p.state, 2).toUpperCase();
+  if (!school) throw new OpError('Enter your school.');
+  if (!city) throw new OpError('Enter your city.');
+  if (!US_STATES.some(s => s[0] === state)) throw new OpError('Choose your state.');
+  return { school, city, state };
+}
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state };
+
+export class Accounts {
+  constructor(storage) { this.storage = storage; }
+  sign(text) { return crypto.createHmac('sha256', this.storage.secret).update(text).digest('hex'); }
+
+  // An official's key for one meet. A new code makes every earlier key stop working.
+  meetToken(rec) { return this.sign('meet:' + rec.state.meet.id + ':' + rec.code); }
+  validMeetToken(rec, token) { return !!token && same(token, this.meetToken(rec)); }
+
+  // A password change makes earlier sign-ins stop working, because part of the hash is signed in.
+  session(u) { const body = u.id + '.' + (Date.now() + SESSION_DAYS * 864e5); return body + '.' + this.sign('user:' + body + ':' + u.hash); }
+  sessionUser(cookieHeader) {
+    const m = /(?:^|;\s*)fel_session=([^;]+)/.exec(cookieHeader || '');
+    if (!m) return null;
+    const [id, exp, sig] = m[1].split('.');
+    const u = this.storage.users().find(x => x.id === id);
+    return u && Number(exp) > Date.now() && same(sig, this.sign('user:' + id + '.' + exp + ':' + u.hash)) ? u : null;
+  }
+  cookie(value) {
+    return `fel_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? SESSION_DAYS * 86400 : 0}` + (process.env.FLY_APP_NAME ? '; Secure' : '');
+  }
+
+  async signUp(p, id = 'u-' + crypto.randomBytes(8).toString('hex')) {
+    const name = clean(p.name, 80), email = clean(p.email, 200).toLowerCase();
+    if (!name) throw new OpError('Enter your name.');
+    const where = profile(p);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new OpError('Enter a valid email address.');
+    checkPassword(p.password);
+    const taken = () => this.storage.users().some(u => u.email === email);
+    const exists = 'There is already an account for that email. Sign in instead.';
+    if (taken()) throw new OpError(exists, 409);
+    const secret = await hashPassword(p.password);
+    if (taken()) throw new OpError(exists, 409); // someone signed up with it while we were hashing
+    const u = { id, name, email, ...where, ...secret, createdAt: Date.now() };
+    this.storage.saveUsers([...this.storage.users(), u]);
+    return u;
+  }
+  async signIn(email, password) {
+    const u = this.storage.users().find(x => x.email === clean(email, 200).toLowerCase());
+    const { hash } = await hashPassword(String(password ?? '').slice(0, 200), u ? u.salt : '00'); // same work either way
+    if (!u || !same(hash, u.hash)) throw new OpError('That email and password don’t match an account.', 401);
+    return u;
+  }
+  updateProfile(id, p) {
+    const name = clean(p.name, 80);
+    if (!name) throw new OpError('Enter your name.');
+    const where = profile(p);
+    this.storage.saveUsers(this.storage.users().map(u => (u.id === id ? { ...u, name, ...where } : u)));
+    return this.storage.users().find(u => u.id === id);
+  }
+}

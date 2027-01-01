@@ -1,23 +1,24 @@
 {
   "name": "field-events-live",
-  "version": "0.2.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "server": "node server/index.js",
-    "build": "vite build",
-    "start": "npm run build && node server/index.js",
-    "preview": "vite preview"
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
-    "express": "^4.21.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "ws": "^8.18.0"
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^5.4.0"
+    "esbuild": "^0.28.2"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "start": "node server/index.js",
+    "demo": "DEMO=1 DATA_DIR=data-demo node server/index.js",
+    "test": "node --test test/*.test.js"
   }
 }

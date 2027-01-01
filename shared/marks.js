@@ -1,33 +1,32 @@
 // marks.js — unit conversion, mark formatting, ranking & rotation logic.
-// Canonical unit everywhere: meters (number). Ported from the Field Events
-// Live design prototype; shared by the server (ranking, export) and the
-// React client (boards, pads).
-
+// Canonical unit everywhere: meters (number). Plain JS, no JSX.
 const M_PER_IN = 0.0254;
 
 // feet+inches -> meters
-export function fi(ft, inch) { return +(((ft * 12) + inch) * M_PER_IN).toFixed(4); }
-export function toInches(m) { return m / M_PER_IN; }
+function fi(ft, inch) { return +(((ft * 12) + inch) * M_PER_IN).toFixed(4); }
+function toInches(m) { return m / M_PER_IN; }
 
 // Field-event rule: imperial marks read to the lesser quarter inch.
-export function fmtImperial(m) {
+// Distances always show two decimals (15-10.00). Bar heights don't (5-02): pass pad=false.
+function fmtImperial(m, pad) {
   if (m == null) return '';
   const totalIn = Math.floor(toInches(m) / 0.25 + 0.01) * 0.25;
   const ft = Math.floor(totalIn / 12);
   const rem = totalIn - ft * 12;
   const whole = Math.floor(rem);
   const frac = +(rem - whole).toFixed(2);
-  const fracStr = frac ? frac.toFixed(2).slice(1) : '';
+  const fracStr = frac ? frac.toFixed(2).slice(1) : (pad === false ? '' : '.00');
   return ft + '-' + String(whole).padStart(2, '0') + fracStr;
 }
-export function fmtMetric(m) { return m == null ? '' : m.toFixed(2); }
-export function fmtMark(m, units) { return units === 'metric' ? fmtMetric(m) : fmtImperial(m); }
-export function unitSuffix(units) { return units === 'metric' ? 'm' : 'ft-in'; }
+function fmtMetric(m) { return m == null ? '' : m.toFixed(2); }
+function fmtMark(m, units) { return units === 'metric' ? fmtMetric(m) : fmtImperial(m); }
+function fmtHeight(m, units) { return units === 'metric' ? fmtMetric(m) : fmtImperial(m, false); }
+function unitSuffix(units) { return units === 'metric' ? 'm' : 'ft-in'; }
 
 // ── Horizontal events (jumps for distance + throws) ──────────
 // attempt entry: {t:'mark', v:meters} | {t:'foul'} | {t:'pass'} | null (pending)
 
-export function sortedMarks(attempts) {
+function sortedMarks(attempts) {
   return (attempts || []).filter(a => a && a.t === 'mark').map(a => a.v).sort((a, b) => b - a);
 }
 function cmpHoriz(x, y) {
@@ -41,7 +40,7 @@ function cmpHoriz(x, y) {
   return 0;
 }
 // -> [{athlete, sorted, best, place}] sorted by standing; no-mark athletes last (roster order)
-export function rankHorizontal(athletes, marks) {
+function rankHorizontal(athletes, marks) {
   const rows = athletes.map((a, i) => {
     const sorted = sortedMarks(marks[a.id]);
     return { athlete: a, sorted, best: sorted.length ? sorted[0] : null, rosterIdx: i };
@@ -58,13 +57,13 @@ export function rankHorizontal(athletes, marks) {
 // Jump order for a given round (0-indexed).
 // format 'final3' (3+3): rounds 1-3 roster order, finals (4-6) reverse rank.
 // format 'open4' (4 attempts total): roster order throughout.
-export function horizOrder(flight, round) {
+function horizOrder(flight, round) {
   const prelims = flight.format === 'open4' ? flight.rounds : Math.min(3, flight.rounds);
   if (round < prelims) return flight.athletes.map(a => a.id);
   return rankHorizontal(flight.athletes, flight.marks).slice().reverse().map(r => r.athlete.id);
 }
 // First unfilled (athlete, round) cell in rotation order. null => flight complete.
-export function horizNextUp(flight) {
+function horizNextUp(flight) {
   for (let r = 0; r < flight.rounds; r++) {
     const order = horizOrder(flight, r);
     for (const id of order) {
@@ -74,11 +73,11 @@ export function horizNextUp(flight) {
   }
   return null;
 }
-export function horizCurRound(flight) {
+function horizCurRound(flight) {
   const nu = horizNextUp(flight);
   return nu ? nu.round : flight.rounds - 1;
 }
-export function flightStarted(flight) {
+function flightStarted(flight) {
   if (flight.type === 'vertical') {
     return Object.values(flight.attempts || {}).some(rec => Object.values(rec).some(s => s));
   }
@@ -88,7 +87,7 @@ export function flightStarted(flight) {
 // ── Vertical events (high jump / pole vault) ──────────────────
 // flight.heights: [meters...], flight.attempts: { athleteId: { heightIdx: 'XO'|'P'|... } }
 
-export function vertStats(heights, rec) {
+function vertStats(heights, rec) {
   let bestIdx = -1, missesAtBest = 0, totalMisses = 0;
   heights.forEach((h, i) => {
     const s = rec[i] || '';
@@ -99,12 +98,12 @@ export function vertStats(heights, rec) {
   return { bestIdx, missesAtBest, totalMisses };
 }
 // Three consecutive misses (passes don't reset the count) => out.
-export function isEliminated(heights, rec) {
+function isEliminated(heights, rec) {
   let seq = '';
   heights.forEach((h, i) => { seq += (rec[i] || '').replace(/[^XO]/g, ''); });
   return /XXX/.test(seq);
 }
-export function rankVertical(athletes, heights, attempts) {
+function rankVertical(athletes, heights, attempts) {
   const rows = athletes.map((a, i) => {
     const rec = attempts[a.id] || {};
     const st = vertStats(heights, rec);
@@ -125,30 +124,53 @@ export function rankVertical(athletes, heights, attempts) {
   });
   return rows;
 }
-// Athlete still owed an attempt at the current bar, in rotation order.
-export function vertNextUp(flight) {
+// Athletes still owed an attempt at the current bar, in jump order.
+// -> [{ athleteId, tries, attempt, alive }]  (attempt = which try they're about to take, 1–3)
+// Standard: fewest tries at this height first, then roster order.
+// 5-alive: the first five in roster order who still need to jump rotate among themselves (alive);
+// when one clears, passes or goes out, the next athlete joins. The rest wait (alive: false).
+const FIVE_ALIVE = 5;
+function vertQueue(flight) {
   const hIdx = flight.curHeightIdx;
-  const open = flight.athletes.filter(a => {
+  const open = [];
+  flight.athletes.forEach((a, i) => {
     const rec = flight.attempts[a.id] || {};
-    if (isEliminated(flight.heights, rec)) return false;
+    if (isEliminated(flight.heights, rec)) return;
     const s = rec[hIdx] || '';
-    return !(s.indexOf('O') >= 0 || s === 'P' || (s.match(/X/g) || []).length >= 3);
+    if (s.indexOf('O') >= 0 || s === 'P' || (s.match(/X/g) || []).length >= 3) return;
+    open.push({ athleteId: a.id, tries: s.length, attempt: s.length + 1, rosterIdx: i, alive: true });
   });
-  if (!open.length) return null;
-  const attCount = a => ((flight.attempts[a.id] || {})[hIdx] || '').length;
-  const min = Math.min.apply(null, open.map(attCount));
-  return { athleteId: open.find(a => attCount(a) === min).id };
+  const order = list => list.sort((x, y) => (x.tries - y.tries) || (x.rosterIdx - y.rosterIdx));
+  if (!flight.fiveAlive || open.length <= FIVE_ALIVE) return order(open);
+  return order(open.slice(0, FIVE_ALIVE))
+    .concat(open.slice(FIVE_ALIVE).map(x => Object.assign(x, { alive: false })));
 }
-export function vertAlive(flight) {
+function vertNextUp(flight) {
+  const q = vertQueue(flight);
+  return q.length ? { athleteId: q[0].athleteId } : null;
+}
+function vertAlive(flight) {
   return flight.athletes.filter(a => !isEliminated(flight.heights, flight.attempts[a.id] || {}));
 }
 
 // ── Badges ────────────────────────────────────────────────────
-// Precedence: meet record > PR > season best.
-export function badgeFor(best, athlete, recordM) {
-  if (best == null) return null;
-  if (recordM && best > recordM + 1e-9) return 'MR';
-  if (athlete.prM && best > athlete.prM + 1e-9) return 'PR';
-  if (athlete.sbM && best > athlete.sbM + 1e-9) return 'SB';
-  return null;
+// An athlete can hold several: Meet Record and PR can show together.
+// A PR is always also a season best, so Season Best only shows when there is no PR.
+// Order: meet record, PR, season best.
+function badgesFor(best, athlete, recordM) {
+  if (best == null) return [];
+  const out = [];
+  if (recordM && best > recordM + 1e-9) out.push('MR');
+  const pr = athlete.prM && best > athlete.prM + 1e-9;
+  if (pr) out.push('PR');
+  else if (athlete.sbM && best > athlete.sbM + 1e-9) out.push('SB');
+  return out;
 }
+// Kept for older callers: the highest badge only.
+function badgeFor(best, athlete, recordM) { return badgesFor(best, athlete, recordM)[0] || null; }
+
+export const marks = {
+  fi, toInches, fmtImperial, fmtMetric, fmtMark, fmtHeight, unitSuffix,
+  sortedMarks, rankHorizontal, horizOrder, horizNextUp, horizCurRound, flightStarted,
+  vertStats, isEliminated, rankVertical, vertQueue, FIVE_ALIVE, vertNextUp, vertAlive, badgeFor, badgesFor,
+};

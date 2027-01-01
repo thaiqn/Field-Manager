@@ -1,81 +1,42 @@
 # Field Events Live
 
-Live results for track-and-field field events — long jump, triple jump, shot
-put, high jump and friends. Officials score from a phone at the pit;
-spectators watch ranked leaderboards update in real time. Visual language:
-the Trojan Athletics design system (navy/gold, Fraunces/Inter/JetBrains
-Mono). This implements the **Field Events Live** Claude Design handoff — the
-spectator board is direction A's editorial table with direction C's "now-up"
-hero card, the combination the user landed on.
+Live field-event scoring and results for track meets. One Node server serves the pages, saves every meet and updates every open phone.
 
-## Run it
+- `/` home, `/results.html` all meets, `/live.html` one meet for spectators, `/display.html` big screen
+- `/scoring.html` for officials, opened with a meet's 6-letter code
+- `/director.html` and `/create-meet.html` for meet directors, who sign in with an account
 
-```bash
-npm install
-npm start          # builds the frontend and serves everything on :8787
-```
+## Run it on a computer (Node 22 or newer)
 
-Then open http://localhost:8787. The home page has two doors — **Live
-results** (open) and **Scoring** (code-gated). The demo meet is spectate
-code **MVAL26**, official code **TROJAN**.
+    npm install && npm run build
+    npm run demo      # http://localhost:8080 with two sample meets, code TROJAN
+    npm start         # the same with no sample meets
+    npm test
 
-For development with hot reload, run two terminals:
+## Put it on Fly
 
-```bash
-npm run server     # API + WebSocket on :8787
-npm run dev        # Vite dev server on :5173 (proxies /api and /ws)
-```
+    fly deploy --ha=false
 
-Logic smoke tests: `node server/smoke-test.js`
+Run exactly one Machine: two would each hold different results. The server refuses to start on Fly without the `meet_data` volume, so results are never written to a disk that Fly erases.
 
-## How access works (the code system)
+## Saved data (on the volume, `/app/data`)
 
-Every meet has two codes, Among-Us style:
+- `meets/`: one file per meet. `deleted/`: deleted meets, kept so a mistake can be undone by hand
+- `users.json`: director accounts, with scrambled (scrypt) passwords. `secret`: the sign-in key
+- These files hold emails and meet codes, so never post a backup publicly.
 
-- **Spectate code** (e.g. `MVAL26`) — public, routes spectators to the meet.
-  Viewing is always read-only; the spectator payload never even contains the
-  official code.
-- **Official code** (e.g. `TROJAN`) — secret. Officials enter it on the lock
-  screen; the server verifies it and issues a bearer token. **Every result
-  write requires that token**, so spectators cannot edit live results.
-  Rotating the code ("New code" in Setup) invalidates all existing tokens.
+Useful commands:
 
-## Data model
+    fly ssh console -C "tar czf /tmp/backup.tgz -C /app data" && fly ssh sftp get /tmp/backup.tgz
+    fly ssh console -C "node server/reset-password.js someone@example.com"
 
-`meet → events → flights → athletes`. Marks are stored canonically in
-**meters**; imperial display reads to the lesser quarter inch (field-event
-rule). Per-event meet records drive the MR badge. See `shared/marks.js`.
+## Good to know
 
-## Event formats
+- Anyone who can open the site can create a director account. Directors can change only their own meets.
+- Passwords are reset only with the command above. The app sends no email.
+- A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.
 
-- **Horizontal, 3+3 finals** (`final3`) — three prelim attempts in flight
-  order, three finals attempts in reverse rank order (last place jumps
-  first). Six columns.
-- **Horizontal, 4-attempt** (`open4`) — four attempts total, flight order
-  throughout, no finals re-order. The demo's Long Jump Flight 2 uses this;
-  toggle any horizontal flight's format in Setup.
-- **Vertical** — bar-height progression grid (O / X / —), three consecutive
-  misses eliminates, countback tie-breaks.
+## Code
 
-Tie-breaks: horizontal by second-best (then third, …) mark; vertical by
-fewest misses at the last cleared height, then fewest total misses.
-
-## Hy-Tek export
-
-`GET /api/meets/:code/export/hytek?units=imperial|metric` (also the "Export
-results" button in Setup) downloads a semicolon-delimited `.txt`: an **H**
-header record plus one **33-field E result record** per athlete (event code,
-flight, places, English `12'10.25` or metric marks, team codes). Import into
-Meet Manager 6.0 via *File → Import → Semi-Colon Delimited Rosters/Entries
-File*.
-
-## Repo layout
-
-- `server/` — Express + WebSocket API, JSON-file store, Hy-Tek export, tests
-- `shared/` — `marks.js`: unit conversion, ranking, rotation, badges (used by
-  both server and client)
-- `src/` — React frontend: Home, Spectate (live boards), Officials (lock
-  gate + entry pads + setup)
-- `project/`, `chats/` — the Claude Design handoff bundle these designs came
-  from
-- `HANDOFF.md` — production deployment guidance
+- `shared/`: ranking, units, finals and every allowed change to a meet, used by both the server and the pages
+- `server/`: accounts, codes, saving, live updates. `client/`: the pages (React). `public/`: HTML and styles

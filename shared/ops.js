@@ -1,0 +1,239 @@
+// ops.js: every allowed change to a meet, with its checks.
+// Shared by the server (which decides) and the browser (which previews the same change instantly).
+import { marks } from './marks.js';
+import { eventStatus } from './flights.js';
+const { fi, rankHorizontal } = marks;
+
+export class OpError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+const bad = (m, s) => { throw new OpError(m, s); };
+
+const text = (v, max, label, required) => {
+  if (v == null) v = '';
+  if (typeof v !== 'string') bad(label + ' must be text');
+  v = v.trim();
+  if (required && !v) bad(label + ' is required');
+  if (v.length > max) bad(label + ' is too long');
+  return v;
+};
+const num = (v, min, max, label) => {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) bad(label + ' is out of range');
+  return v;
+};
+const int = (v, min, max, label) => { if (!Number.isInteger(v)) bad(label + ' must be a whole number'); return num(v, min, max, label); };
+const isoDate = v => (v == null || v === '' ? null : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : bad('Date is not valid'));
+const attemptFormat = v => (v === 'open4' || v === 'final3' ? v : bad('Unknown attempt format'));
+const jumpOrder = v => (v === 'five-alive' ? v : 'standard');
+
+// 3 + 3 events: attempts 1–3 are on each flight, attempts 4–6 on the event (ev.finals.marks).
+export const PRELIMS = 3;
+
+export function blankMeet(id, { name, venue, date, dateISO } = {}) {
+  return {
+    rev: 1, lastChange: null,
+    meet: {
+      id, name: text(name, 80, 'Meet name', true), venue: text(venue, 80, 'Venue') || '—',
+      date: text(date, 40, 'Date') || 'Date TBD', dateISO: isoDate(dateISO),
+    },
+    events: [],
+  };
+}
+
+const allIds = s => new Set(s.events.flatMap(e => [e.id, ...e.flights.flatMap(f => [f.id, ...f.athletes.map(a => a.id)])]));
+const uniqueId = (s, id) => {
+  if (typeof id !== 'string' || !/^[aef]-[a-z0-9-]{4,60}$/.test(id)) bad('Bad id');
+  if (allIds(s).has(id)) bad('Duplicate id', 409);
+  return id;
+};
+const event = (s, id) => s.events.find(e => e.id === id) || bad('That event no longer exists', 404);
+const flight = (s, a, type) => {
+  const f = event(s, a.eid).flights.find(x => x.id === a.fid) || bad('That flight no longer exists', 404);
+  if (type && f.type !== type) bad('Wrong kind of event');
+  return f;
+};
+const athlete = (f, id) => f.athletes.find(a => a.id === id) || bad('That athlete is no longer in this flight', 404);
+
+export function hasFinalsMarks(ev) {
+  return !!ev.finals && Object.values(ev.finals.marks).some(a => a.some(Boolean));
+}
+function prelimsComplete(ev) {
+  const all = ev.flights.flatMap(f => f.athletes.map(a => f.marks[a.id] || []));
+  return all.length > 0 && all.every(m => m[0] && m[1] && m[2]);
+}
+function qualifiers(ev) {
+  const athletes = [], marksById = {};
+  ev.flights.forEach(f => f.athletes.forEach(a => { athletes.push(a); marksById[a.id] = (f.marks[a.id] || []).slice(0, PRELIMS); }));
+  return rankHorizontal(athletes, marksById).filter(r => r.best != null && r.place <= ev.finalsSize).map(r => r.athlete.id);
+}
+// When every flight has finished its prelims, the top finalsSize (ties included) become the Finals.
+// Corrections re-pick them until the first finals mark is in; after that the finalists are fixed.
+function updateFinals(s) {
+  s.events.forEach(ev => {
+    if (ev.kind !== 'horizontal' || ev.format !== 'final3' || hasFinalsMarks(ev)) return;
+    ev.finals.athleteIds = prelimsComplete(ev) ? qualifiers(ev) : null;
+  });
+}
+
+function makeFlight(ev, id, name) {
+  return ev.kind === 'vertical'
+    ? { id, name, type: 'vertical', fiveAlive: ev.vertFormat === 'five-alive', athletes: [], heights: [fi(4, 6), fi(4, 8), fi(4, 10)], curHeightIdx: 0, attempts: {} }
+    : { id, name, type: 'horizontal', rounds: ev.format === 'open4' ? 4 : PRELIMS, format: ev.format, athletes: [], marks: {} };
+}
+function entry(e) {
+  if (e == null) return null;
+  if (e.t === 'mark') return { t: 'mark', v: num(e.v, 0.01, 120, 'Mark') };
+  if (e.t === 'foul' || e.t === 'pass') return { t: e.t };
+  return bad('Unknown attempt result');
+}
+function setAttempt(marksById, athleteId, i, e) {
+  const arr = marksById[athleteId] || (marksById[athleteId] = []);
+  while (arr.length < i) arr.push(null);
+  arr[i] = e;
+}
+
+// Each op changes `s` in place and returns details used to highlight the change.
+const ops = {
+  // fid may be '<eventId>-finals': attempts 4–6 go to the event's finals,
+  // and corrections to attempts 1–3 go back to the athlete's own flight.
+  recordMark(s, a) {
+    const ev = event(s, a.eid), e = entry(a.entry);
+    const done = { type: 'mark', eid: a.eid, fid: a.fid, athleteId: a.athleteId, round: a.round };
+    if (a.fid === ev.id + '-finals') {
+      if (ev.format !== 'final3' || !ev.finals.athleteIds || !ev.finals.athleteIds.includes(a.athleteId)) bad('That athlete is not in the Finals', 409);
+      int(a.round, 0, 5, 'Attempt');
+      if (a.round >= PRELIMS) { setAttempt(ev.finals.marks, a.athleteId, a.round - PRELIMS, e); return done; }
+      const own = ev.flights.find(f => f.athletes.some(x => x.id === a.athleteId)) || bad('That athlete is no longer in this event', 404);
+      setAttempt(own.marks, a.athleteId, a.round, e);
+      return done;
+    }
+    const f = flight(s, a, 'horizontal'); athlete(f, a.athleteId);
+    setAttempt(f.marks, a.athleteId, int(a.round, 0, f.rounds - 1, 'Attempt'), e);
+    return done;
+  },
+  // `prev` is what the official saw. If someone else scored the same jump first, refuse instead of doubling it.
+  setBarAttempt(s, a) {
+    const f = flight(s, a, 'vertical'); athlete(f, a.athleteId);
+    int(a.heightIdx, 0, f.heights.length - 1, 'Height');
+    if (typeof a.next !== 'string' || !/^(|P|X{1,3}|X{0,2}O)$/.test(a.next)) bad('Unknown attempt result');
+    const rec = f.attempts[a.athleteId] || (f.attempts[a.athleteId] = {});
+    if ((rec[a.heightIdx] || '') !== a.prev) bad('Another official already changed this attempt', 409);
+    if (a.next) rec[a.heightIdx] = a.next; else delete rec[a.heightIdx];
+    return { type: 'vert', eid: a.eid, fid: a.fid, athleteId: a.athleteId, heightIdx: a.heightIdx };
+  },
+  setBar(s, a) {
+    const f = flight(s, a, 'vertical');
+    f.curHeightIdx = int(a.heightIdx, 0, f.heights.length - 1, 'Height');
+    return { type: 'bar', eid: a.eid, fid: a.fid };
+  },
+  addHeight(s, a) {
+    const f = flight(s, a, 'vertical');
+    num(a.meters, 0.1, 10, 'Height');
+    if (f.heights.length >= 40) bad('Too many heights');
+    if (a.meters <= f.heights[f.heights.length - 1]) bad('Another official already raised the bar', 409);
+    f.heights.push(a.meters);
+    return { type: 'bar', eid: a.eid, fid: a.fid };
+  },
+  updateMeet(s, a) {
+    Object.assign(s.meet, {
+      name: text(a.name, 80, 'Meet name', true), venue: text(a.venue, 80, 'Venue'),
+      date: text(a.date, 40, 'Date'), dateISO: isoDate(a.dateISO),
+    });
+    return { type: 'meet' };
+  },
+  // School name colour on results: a hex colour, or null for the default.
+  setTeamColor(s, a) {
+    const team = text(a.team, 40, 'School', true);
+    if (a.hex != null && !/^#[0-9a-f]{6}$/i.test(a.hex)) bad('Unknown color');
+    const colors = new Map(Object.entries(s.meet.teamColors || {}));
+    if (a.hex) colors.set(team, a.hex); else colors.delete(team);
+    if (colors.size > 200) bad('Too many school colors');
+    s.meet.teamColors = Object.fromEntries(colors);
+    return { type: 'meet' };
+  },
+  addEvent(s, a) {
+    if (s.events.length >= 60) bad('Too many events');
+    const kind = a.kind === 'vertical' || a.kind === 'horizontal' ? a.kind : bad('Unknown event kind');
+    const ev = { id: uniqueId(s, a.id), name: text(a.name, 60, 'Event name', true), kind, recordM: null, flights: [] };
+    if (kind === 'horizontal') Object.assign(ev, { format: attemptFormat(a.format), finalsSize: 9, finals: { athleteIds: null, marks: {} } });
+    else ev.vertFormat = jumpOrder(a.format);
+    ev.flights.push(makeFlight(ev, uniqueId(s, a.flightId), kind === 'vertical' ? 'Varsity' : 'Flight 1'));
+    s.events.push(ev);
+    return { type: 'setup' };
+  },
+  addFlight(s, a) {
+    const ev = event(s, a.eid);
+    if (ev.flights.length >= 30) bad('Too many flights');
+    if (ev.kind === 'horizontal' && hasFinalsMarks(ev)) bad('Finals have started, so flights cannot be added', 409);
+    ev.flights.push(makeFlight(ev, uniqueId(s, a.id), text(a.name, 30, 'Flight name', true)));
+    return { type: 'setup' };
+  },
+  // 'final3' (3 per flight, then finals) or 'open4' (4 attempts, no finals) for the whole event.
+  setEventFormat(s, a) {
+    const ev = event(s, a.eid);
+    if (ev.kind !== 'horizontal') bad('Wrong kind of event');
+    if (hasFinalsMarks(ev)) bad('Finals have started, so the format is locked', 409);
+    ev.format = attemptFormat(a.format);
+    ev.finals = { athleteIds: null, marks: {} };
+    ev.flights.forEach(f => {
+      f.format = ev.format; f.rounds = ev.format === 'open4' ? 4 : PRELIMS;
+      Object.values(f.marks).forEach(m => { if (m.length > f.rounds) m.length = f.rounds; });
+    });
+    return { type: 'setup' };
+  },
+  setVertFormat(s, a) {
+    const ev = event(s, a.eid);
+    if (ev.kind !== 'vertical') bad('Wrong kind of event');
+    ev.vertFormat = jumpOrder(a.format);
+    ev.flights.forEach(f => { f.fiveAlive = ev.vertFormat === 'five-alive'; });
+    return { type: 'setup' };
+  },
+  setFinalsSize(s, a) {
+    const ev = event(s, a.eid);
+    if (ev.kind !== 'horizontal') bad('Wrong kind of event');
+    if (hasFinalsMarks(ev)) bad('Finals have started, so the number is locked', 409);
+    ev.finalsSize = int(a.size, 1, 50, 'Number of finalists');
+    return { type: 'setup' };
+  },
+  addAthlete(s, a) {
+    const f = flight(s, a);
+    if (f.athletes.length >= 100) bad('This flight is full');
+    f.athletes.push({
+      id: uniqueId(s, a.id), name: text(a.name, 60, 'Name', true), team: text(a.team, 40, 'Team') || '—',
+      bib: text(a.bib, 8, 'Bib') || '—', seedM: num(a.seedM, 0, 120, 'Seed'),
+    });
+    return { type: 'setup' };
+  },
+  removeAthlete(s, a) {
+    const ev = event(s, a.eid), f = flight(s, a); athlete(f, a.athleteId);
+    f.athletes = f.athletes.filter(x => x.id !== a.athleteId);
+    if (f.marks) delete f.marks[a.athleteId];
+    if (f.attempts) delete f.attempts[a.athleteId];
+    if (ev.finals) {
+      delete ev.finals.marks[a.athleteId];
+      if (ev.finals.athleteIds) ev.finals.athleteIds = ev.finals.athleteIds.filter(id => id !== a.athleteId);
+    }
+    return { type: 'setup' };
+  },
+};
+
+// Returns a new state; the one passed in is never touched, so a refused change leaves nothing half-done.
+export function applyOp(state, op, ts) {
+  if (!op || !Object.hasOwn(ops, op.name)) bad('Unknown change');
+  const s = JSON.parse(JSON.stringify(state));
+  const change = ops[op.name](s, op.args || {});
+  updateFinals(s);
+  s.rev = (state.rev || 0) + 1;
+  s.lastChange = { ...change, ts, rev: s.rev };
+  return s;
+}
+
+// What lists of meets need: no athletes or marks.
+export function summarize(s) {
+  const teams = {};
+  s.events.forEach(e => e.flights.forEach(f => f.athletes.forEach(a => { if (a.team !== '—') teams[a.team] = (teams[a.team] || 0) + 1; })));
+  return {
+    summary: true, meet: s.meet, teams: Object.entries(teams),
+    events: s.events.map(e => ({ id: e.id, name: e.name, status: eventStatus(e) })),
+  };
+}

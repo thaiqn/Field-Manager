@@ -1,144 +1,196 @@
-import express from 'express';
+// Field Events Live server: pages, accounts, saved results and live updates in one process.
 import http from 'node:http';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
-import * as store from './store.js';
-import { mutate } from './store.js';
-import { makeToken } from './codes.js';
-import { buildResults } from './hytek.js';
+import express from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
+import { applyOp, blankMeet, summarize, OpError } from '../shared/ops.js';
+import { Storage } from './storage.js';
+import { Accounts, publicUser } from './accounts.js';
+import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
-const PORT = process.env.PORT || 8787;
-const app = express();
-app.use(express.json());
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O: easier to read aloud
+const MAX_MEETS_PER_DIRECTOR = 200;
 
-store.load();
-
-// official tokens: token → meet code (in-memory; re-auth after restart)
-const tokens = new Map();
-
-function requireOfficial(req, res, next) {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  const meetCode = tokens.get(token);
-  if (!meetCode || meetCode !== req.params.code.toUpperCase()) {
-    return res.status(401).json({ error: 'Officials only — enter the meet code to score.' });
-  }
-  req.token = token;
-  next();
+// Allows `max` tries per address in each window.
+function limiter(max, windowMs, message) {
+  const seen = new Map();
+  const live = (ip, now) => { for (const [k, v] of seen) if (now - v.start > windowMs) seen.delete(k); return seen.get(ip); };
+  return {
+    check(ip) { const s = live(ip, Date.now()); if (s && s.n >= max) throw new OpError(message, 429); },
+    count(ip) { const now = Date.now(), s = live(ip, now); if (s) s.n++; else seen.set(ip, { start: now, n: 1 }); },
+  };
 }
 
-function getMeet(req, res) {
-  const meet = store.byCode(req.params.code);
-  if (!meet) res.status(404).json({ error: 'No meet with that code.' });
-  return meet;
+export async function createServer({ dataDir, demo = false }) {
+  const storage = new Storage(dataDir);
+  const accounts = new Accounts(storage);
+  const meets = storage.loadMeets();
+  // Save first, then adopt: nobody is told a mark is in until it is on disk.
+  const commit = rec => { storage.saveMeet(rec); meets.set(rec.state.meet.id, rec); };
+  if (demo) await addDemo({ accounts, meets, commit });
+
+  const newCode = () => {
+    const used = new Set([...meets.values()].map(r => r.code));
+    for (;;) {
+      const c = Array.from({ length: 6 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+      if (!used.has(c)) return c;
+    }
+  };
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' }); next(); });
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    // Changes must be JSON, which another website cannot send with a director's sign-in.
+    if (req.method === 'POST' && !req.is('application/json')) throw new OpError('Send JSON', 415);
+    next();
+  });
+  app.use(express.json({ limit: '64kb' }));
+
+  const ip = req => (process.env.FLY_APP_NAME && req.get('fly-client-ip')) || req.socket.remoteAddress;
+  // A whole school can share one Wi-Fi address, so these leave room for honest typos.
+  const codeTries = limiter(30, 10 * 60e3, 'Too many wrong codes. Wait 10 minutes.');
+  const signInTries = limiter(20, 10 * 60e3, 'Too many tries. Wait 10 minutes.');
+  const signUps = limiter(10, 60 * 60e3, 'Too many new accounts from this network. Try again in an hour.');
+
+  const user = req => accounts.sessionUser(req.get('cookie'));
+  const needUser = req => user(req) || (() => { throw new OpError('Sign in first.', 401); })();
+  const find = id => meets.get(id) || (() => { throw new OpError('That meet no longer exists', 404); })();
+  const owns = (req, rec) => { const u = user(req); return !!u && u.id === rec.ownerId; };
+  const needScorer = (req, rec) => {
+    if (!owns(req, rec) && !accounts.validMeetToken(rec, req.get('x-meet-token'))) throw new OpError('The meet code changed. Enter the new one.', 401);
+  };
+  const me = u => ({
+    user: publicUser(u) || null,
+    owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
+    demo: demo ? DEMO_LOGIN : null,
+  });
+
+  app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+  // ── Accounts ──
+  app.get('/api/me', (req, res) => res.json(me(user(req))));
+  const signedIn = (res, u) => res.set('Set-Cookie', accounts.cookie(accounts.session(u))).json(me(u));
+  app.post('/api/signup', async (req, res) => {
+    signUps.check(ip(req));
+    const u = await accounts.signUp(req.body || {});
+    signUps.count(ip(req));
+    signedIn(res, u);
+  });
+  app.post('/api/signin', async (req, res) => {
+    signInTries.check(ip(req));
+    signInTries.count(ip(req));
+    signedIn(res, await accounts.signIn((req.body || {}).email, (req.body || {}).password));
+  });
+  app.post('/api/signout', (req, res) => res.set('Set-Cookie', accounts.cookie('')).json(me(null)));
+  app.post('/api/profile', (req, res) => res.json(me(accounts.updateProfile(needUser(req).id, req.body || {}))));
+
+  // ── Meets: reading is open to everyone and never includes a code ──
+  app.get('/api/meets', (req, res) => {
+    res.json([...meets.values()].sort((a, b) => a.createdAt - b.createdAt).map(r => summarize(r.state)));
+  });
+  app.get('/api/meets/:id', (req, res) => res.json(find(req.params.id).state));
+
+  app.post('/api/meets', (req, res) => {
+    const u = needUser(req), b = req.body || {};
+    if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
+    if (!Array.isArray(b.events) || b.events.length > 60) throw new OpError('Pick at least one field event.');
+    const id = 'm-' + crypto.randomBytes(6).toString('hex');
+    let state = blankMeet(id, b);
+    b.events.forEach((e, i) => {
+      const args = { id: `e-${id}-${i}`, flightId: `f-${id}-${i}`, name: e && e.name, kind: e && e.kind, format: e && e.format };
+      state = applyOp(state, { name: 'addEvent', args }, Date.now());
+    });
+    const rec = { code: newCode(), ownerId: u.id, createdAt: Date.now(), state, done: [] };
+    commit(rec);
+    res.json({ id, code: rec.code });
+  });
+
+  // An official enters a code; the answer is the meet it opens and this device's key to it.
+  app.post('/api/unlock', (req, res) => {
+    codeTries.check(ip(req));
+    const code = String((req.body || {}).code || '').toUpperCase();
+    const rec = [...meets.values()].find(r => r.code === code);
+    if (!rec) { codeTries.count(ip(req)); throw new OpError('That code doesn’t match any meet', 404); }
+    res.json({ id: rec.state.meet.id, code: rec.code, token: accounts.meetToken(rec) });
+  });
+  app.post('/api/meets/:id/check', (req, res) => { const rec = find(req.params.id); needScorer(req, rec); res.json({ code: rec.code }); });
+
+  // ── Meets: changes need the meet's key or its director's sign-in ──
+  app.post('/api/meets/:id/op', (req, res) => {
+    const rec = find(req.params.id); needScorer(req, rec);
+    const { id, op } = req.body || {};
+    if (typeof id !== 'string' || !/^[\w-]{8,80}$/.test(id)) throw new OpError('Bad change id');
+    if (!rec.done.includes(id)) { // a resend after a dropped connection is not applied twice
+      const state = applyOp(rec.state, op, Date.now());
+      commit({ ...rec, state, done: [...rec.done, id].slice(-2000) });
+      broadcast(state);
+    }
+    res.json(find(req.params.id).state);
+  });
+  app.post('/api/meets/:id/new-code', (req, res) => {
+    const rec = find(req.params.id); needScorer(req, rec);
+    const next = { ...rec, code: newCode() };
+    commit(next);
+    res.json({ id: req.params.id, code: next.code, token: accounts.meetToken(next) });
+  });
+  app.post('/api/meets/:id/delete', (req, res) => {
+    const rec = find(req.params.id);
+    if (!owns(req, rec)) throw new OpError('Only the meet’s director can delete it.', 403);
+    storage.deleteMeet(req.params.id);
+    meets.delete(req.params.id);
+    for (const c of wss.clients) if (c.meetId === req.params.id) c.close(4004, 'deleted');
+    res.json({ ok: true });
+  });
+  if (demo) app.post('/api/meets/demo/reset', (req, res) => {
+    const rec = find('demo'); needScorer(req, rec);
+    const state = { ...freshDemo(), rev: rec.state.rev + 1 };
+    commit({ ...rec, state });
+    broadcast(state);
+    res.json(state);
+  });
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+  app.use(express.static(PUBLIC, { setHeaders: r => r.set('Cache-Control', 'no-cache') }));
+  app.use((req, res) => res.status(404).type('text').send('Page not found'));
+
+  app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    const known = err instanceof OpError || (err.status >= 400 && err.status < 500);
+    if (!known) console.error(err);
+    res.status(known ? err.status : 500).json({ error: err instanceof OpError ? err.message : known ? 'That request was not valid' : 'The server could not save that' });
+  });
+
+  // ── Live updates: each page follows one meet ──
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
+  const broadcast = state => {
+    const msg = JSON.stringify(state);
+    for (const c of wss.clients) if (c.meetId === state.meet.id && c.readyState === WebSocket.OPEN) c.send(msg);
+  };
+  wss.on('connection', (ws, req) => {
+    ws.on('error', () => {});
+    ws.meetId = new URL(req.url, 'http://x').searchParams.get('meet');
+    const rec = meets.get(ws.meetId);
+    if (!rec) return ws.close(4004, 'deleted');
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+    ws.send(JSON.stringify(rec.state));
+  });
+  const beat = setInterval(() => {
+    for (const c of wss.clients) { if (!c.alive) c.terminate(); else { c.alive = false; c.ping(); } }
+  }, 25e3);
+  server.on('close', () => clearInterval(beat));
+  server.stop = () => { for (const c of wss.clients) c.terminate(); server.close(); server.closeAllConnections(); };
+  return server;
 }
 
-// ── Meets ─────────────────────────────────────────────────────
-app.post('/api/meets', (req, res) => {
-  const meet = store.createMeet(req.body || {});
-  res.json({ meet: store.publicMeet(meet), officialCode: meet.officialCode });
-});
-
-app.get('/api/meets/:code', (req, res) => {
-  const meet = getMeet(req, res);
-  if (meet) res.json({ meet: store.publicMeet(meet) });
-});
-
-// Officials authenticate with the secret code → bearer token.
-app.post('/api/meets/:code/auth', (req, res) => {
-  const meet = getMeet(req, res);
-  if (!meet) return;
-  if (String(req.body?.officialCode || '').toUpperCase() !== meet.officialCode) {
-    return res.status(403).json({ error: 'That code doesn’t match this meet' });
-  }
-  const token = makeToken();
-  tokens.set(token, meet.code);
-  res.json({ token });
-});
-
-// ── Mutations (officials only) ────────────────────────────────
-// A single dispatch endpoint keeps the wire surface small; every op maps to
-// a server-authoritative mutator in store.js.
-const OPS = {
-  mark: 'recordMark', vert: 'vertRecord', 'vert-undo': 'vertUndo',
-  bar: 'setBar', 'add-height': 'addHeight',
-  meet: 'updateMeet', 'add-event': 'addEvent', 'add-flight': 'addFlight',
-  'flight-format': 'setFlightFormat', 'add-athlete': 'addAthlete',
-  'remove-athlete': 'removeAthlete', record: 'setRecord', reset: 'resetDemo',
-};
-
-app.post('/api/meets/:code/op/:op', requireOfficial, (req, res) => {
-  const meet = getMeet(req, res);
-  if (!meet) return;
-  const fn = OPS[req.params.op];
-  if (!fn) return res.status(400).json({ error: 'Unknown op.' });
-
-  // Validate the few ops that touch athlete-supplied marks.
-  const body = req.body || {};
-  if (req.params.op === 'mark') {
-    const e = body.entry;
-    const ok = e === null || (e && (e.t === 'foul' || e.t === 'pass' ||
-      (e.t === 'mark' && typeof e.v === 'number' && e.v > 0 && e.v < 40)));
-    if (!ok) return res.status(400).json({ error: 'Bad mark entry.' });
-  }
-  if (req.params.op === 'vert' && !['O', 'X', 'P'].includes(body.result)) {
-    return res.status(400).json({ error: 'Bad vertical result.' });
-  }
-
-  // Code rotation invalidates every token issued for this meet (incl. caller).
-  if (req.params.op === 'meet' && body.regenerate) {
-    const fresh = mutate.regenerateCode(meet);
-    for (const [t, c] of tokens) if (c === meet.code) tokens.delete(t);
-    broadcast(meet.code);
-    return res.json({ ok: true, officialCode: fresh, relock: true });
-  }
-
-  mutate[fn](meet, body);
-  broadcast(meet.code);
-  res.json({ ok: true });
-});
-
-// ── Hy-Tek export ─────────────────────────────────────────────
-app.get('/api/meets/:code/export/hytek', (req, res) => {
-  const meet = getMeet(req, res);
-  if (!meet) return;
-  const units = req.query.units === 'metric' ? 'metric' : 'imperial';
-  const fname = meet.meet.name.replace(/[^\w]+/g, '-').toLowerCase() + '-hytek-results.txt';
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
-  res.send(buildResults(meet, units));
-});
-
-// ── Static frontend (single-artifact deploy) ─────────────────
-const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
-app.use(express.static(dist));
-app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
-
-// ── WebSocket live sync ───────────────────────────────────────
-const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
-const rooms = new Map(); // meet code → Set<ws>
-
-wss.on('connection', (ws, req) => {
-  const code = String(new URL(req.url, 'http://x').searchParams.get('meet') || '').toUpperCase();
-  const meet = store.byCode(code);
-  if (!meet) return ws.close(4404, 'No such meet');
-  if (!rooms.has(code)) rooms.set(code, new Set());
-  rooms.get(code).add(ws);
-  ws.send(JSON.stringify({ type: 'meet', meet: store.publicMeet(meet) }));
-  ws.on('close', () => rooms.get(code)?.delete(ws));
-});
-
-function broadcast(code) {
-  const meet = store.byCode(code);
-  const subs = rooms.get(code);
-  if (!meet || !subs) return;
-  const msg = JSON.stringify({ type: 'meet', meet: store.publicMeet(meet) });
-  for (const ws of subs) if (ws.readyState === 1) ws.send(msg);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 8080;
+  const server = await createServer({ dataDir: process.env.DATA_DIR || 'data', demo: process.env.DEMO === '1' });
+  server.listen(port, '0.0.0.0', () => console.log(`Field Events Live is on http://localhost:${port}`));
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { server.stop(); process.exit(0); });
 }
-
-const HOST = process.env.HOST || '0.0.0.0';
-server.listen(PORT, HOST, () => {
-  console.log(`Field Events Live listening on http://${HOST}:${PORT}`);
-  console.log(`Demo meet: spectate code MVAL26 · official code TROJAN`);
-});

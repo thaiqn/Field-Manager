@@ -1,0 +1,59 @@
+// storage.js: keeps each meet, the accounts and the signing key in files that are always complete on disk.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+// Fly's root disk is wiped on restart. Stop rather than quietly lose a meet's results.
+function assertDurable(dir) {
+  if (!process.env.FLY_APP_NAME) return;
+  fs.mkdirSync(dir, { recursive: true });
+  if (fs.statSync(dir).dev === fs.statSync('/').dev) {
+    throw new Error(`${dir} is not on a Fly volume, so results would be lost. Check [mounts] in fly.toml.`);
+  }
+}
+
+export function writeDurable(file, data) {
+  const tmp = file + '.tmp';
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, file);
+  const d = fs.openSync(path.dirname(file), 'r');
+  try { fs.fsyncSync(d); } finally { fs.closeSync(d); }
+}
+
+export class Storage {
+  constructor(dir) {
+    assertDurable(dir);
+    this.meets = path.join(dir, 'meets');
+    this.deleted = path.join(dir, 'deleted');
+    this.usersFile = path.join(dir, 'users.json');
+    fs.mkdirSync(this.meets, { recursive: true });
+    fs.mkdirSync(this.deleted, { recursive: true });
+    const keyFile = path.join(dir, 'secret');
+    if (!fs.existsSync(keyFile)) writeDurable(keyFile, crypto.randomBytes(32).toString('hex'));
+    this.secret = fs.readFileSync(keyFile, 'utf8').trim();
+    if (!/^[0-9a-f]{64}$/.test(this.secret)) throw new Error('The signing key file is damaged: ' + keyFile);
+  }
+  // Each record: { code, ownerId, createdAt, state, done: [recent change ids] }
+  // A damaged file throws here on purpose: starting without it would hide a meet.
+  loadMeets() {
+    const all = new Map();
+    for (const f of fs.readdirSync(this.meets).filter(x => x.endsWith('.json'))) {
+      const rec = JSON.parse(fs.readFileSync(path.join(this.meets, f), 'utf8'));
+      all.set(rec.state.meet.id, rec);
+    }
+    return all;
+  }
+  saveMeet(rec) { writeDurable(path.join(this.meets, rec.state.meet.id + '.json'), JSON.stringify(rec)); }
+  // Deleted meets are moved aside, not erased, so a mistake can be undone by hand.
+  deleteMeet(id) { fs.renameSync(path.join(this.meets, id + '.json'), path.join(this.deleted, id + '.json')); }
+
+  // Read when needed, so reset-password.js takes effect without a restart.
+  users() {
+    if (!fs.existsSync(this.usersFile)) return [];
+    const { mtimeMs } = fs.statSync(this.usersFile);
+    if (mtimeMs !== this.usersTime) { this.usersCache = JSON.parse(fs.readFileSync(this.usersFile, 'utf8')); this.usersTime = mtimeMs; }
+    return this.usersCache;
+  }
+  saveUsers(list) { writeDurable(this.usersFile, JSON.stringify(list)); }
+}

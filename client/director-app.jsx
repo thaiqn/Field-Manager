@@ -1,0 +1,229 @@
+// director-app.jsx — Meet directors: sign in or create an account, see your meets, edit your profile.
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { auth } from './auth.js';
+import { ls } from './api.js';
+import { store as S, boot } from './store.js';
+import { eventStatus } from '../shared/flights.js';
+import { US_STATES } from '../shared/us-states.js';
+import { useMeetState, useDirector, ThemeToggle } from './shared-ui.jsx';
+
+// Create a meet sends people here to sign in first; this says where to return.
+const AFTER_LOGIN = 'fel-after-login';
+function takeAfterLogin() {
+  const t = ls.json(AFTER_LOGIN, null);
+  ls.del(AFTER_LOGIN);
+  return t && t.page === 'create-meet' && Date.now() - t.ts < 10 * 60e3 ? 'create-meet.html' : null;
+}
+const knownSchools = () => [...new Set(S.listMeets().flatMap(ms => ms.teams.map(t => t[0])))].sort();
+
+function StateField({ id, value, onChange }) {
+  return (
+    <div className="form-field">
+      <label htmlFor={id}>State</label>
+      <select id={id} value={value} onChange={e => onChange(e.target.value)} autoComplete="address-level1">
+        <option value="">Choose…</option>
+        {US_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+      </select>
+    </div>
+  );
+}
+function SchoolFields({ school, setSchool, city, setCity, state, setState, idBase }) {
+  const list = idBase + '-schools';
+  return (
+    <React.Fragment>
+      <div className="form-field">
+        <label htmlFor={idBase + '-school'}>School</label>
+        <input id={idBase + '-school'} list={list} value={school} onChange={e => setSchool(e.target.value)} autoComplete="organization" placeholder="e.g. Milpitas High School" />
+        <datalist id={list}>{knownSchools().map(s => <option key={s} value={s} />)}</datalist>
+      </div>
+      <div className="dir-row">
+        <div className="form-field">
+          <label htmlFor={idBase + '-city'}>City</label>
+          <input id={idBase + '-city'} value={city} onChange={e => setCity(e.target.value)} autoComplete="address-level2" />
+        </div>
+        <StateField id={idBase + '-state'} value={state} onChange={setState} />
+      </div>
+    </React.Fragment>
+  );
+}
+function Field({ id, label, type = 'text', value, onChange, autoComplete, hint, children }) {
+  return (
+    <div className="form-field">
+      <label htmlFor={id}>{label}</label>
+      <div className="dir-input">
+        <input id={id} type={type} value={value} autoComplete={autoComplete} onChange={e => onChange(e.target.value)} aria-describedby={hint ? id + '-hint' : undefined} />
+        {children}
+      </div>
+      {hint && <span className="form-hint" id={id + '-hint'}>{hint}</span>}
+    </div>
+  );
+}
+
+function SignIn() {
+  const [mode, setMode] = React.useState('signin');
+  const [name, setName] = React.useState('');
+  const [email, setEmail] = React.useState('');
+  const [pw, setPw] = React.useState('');
+  const [school, setSchool] = React.useState('');
+  const [city, setCity] = React.useState('');
+  const [state, setState] = React.useState('');
+  const [show, setShow] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  const demo = auth.demoLogin();
+  const submit = async e => {
+    e.preventDefault();
+    setErr(''); setBusy(true);
+    try {
+      if (mode === 'signin') await auth.signIn(email, pw);
+      else await auth.signUp({ name, email, password: pw, school, city, state });
+      const next = takeAfterLogin();
+      if (next) location.href = next;
+    } catch (x) { setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
+  };
+  const tab = (id, label) => (
+    <button type="button" role="tab" aria-selected={mode === id} className={mode === id ? 'on' : ''} onClick={() => { setMode(id); setErr(''); }}>{label}</button>
+  );
+  return (
+    <section className="dir-card" aria-labelledby="dir-auth-title">
+      <div className="otabs" role="tablist" aria-label="Account">{tab('signin', 'Sign in')}{tab('signup', 'Create account')}</div>
+      <h2 className="sr-only" id="dir-auth-title">{mode === 'signin' ? 'Sign in' : 'Create a meet director account'}</h2>
+      <form className="dir-form" onSubmit={submit} noValidate>
+        {mode === 'signup' && <Field id="dir-name" label="Your name" value={name} onChange={setName} autoComplete="name" />}
+        {mode === 'signup' && <SchoolFields idBase="dir" {...{ school, setSchool, city, setCity, state, setState }} />}
+        <Field id="dir-email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
+        <Field
+          id="dir-pw" label="Password" type={show ? 'text' : 'password'} value={pw} onChange={setPw}
+          autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} hint={mode === 'signup' ? 'At least 8 characters.' : undefined}
+        >
+          <button type="button" className="dir-show" aria-pressed={show} onClick={() => setShow(x => !x)}>{show ? 'Hide' : 'Show'}<span className="sr-only"> password</span></button>
+        </Field>
+        <p className="dlg-err" role="alert">{err}</p>
+        <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>
+          {busy ? 'One moment…' : mode === 'signin' ? 'Sign in →' : 'Create account →'}
+        </button>
+      </form>
+      {demo && (
+        <div className="dir-demo">
+          <span>Trying it out? The demo director runs both demo meets.</span>
+          <button type="button" className="link-btn" onClick={() => { setMode('signin'); setEmail(demo.email); setPw(demo.password); setErr(''); }}>Use the demo account</button>
+        </div>
+      )}
+      <p className="dir-note">Your account works on any device. Forgot your password? Ask the person who runs this site to reset it.</p>
+    </section>
+  );
+}
+
+function meetStatus(ms) {
+  const all = ms.events.map(eventStatus);
+  return all.some(x => x === 'live') ? 'Live' : all.length && all.every(x => x === 'final') ? 'Final' : 'Upcoming';
+}
+function Meets() {
+  useMeetState(); // re-render when the list changes
+  const mine = S.listMeets().filter(ms => S.isOwner(ms.meet.id)).reverse();
+  const go = (id, page) => { S.openMeet(id); location.href = page + '.html#meet=' + id; };
+  return (
+    <section className="dir-card" aria-labelledby="dir-meets-title">
+      <div className="dir-card-head">
+        <h2 className="dir-h" id="dir-meets-title">Your meets</h2>
+        <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>
+      </div>
+      {!mine.length && <p className="dir-empty">No meets yet. Create one to get started.</p>}
+      <ul className="dir-meets">
+        {mine.map(ms => {
+          const m = ms.meet, st = meetStatus(ms);
+          return (
+            <li key={m.id} className="dir-meet">
+              <div className="dir-meet-id">
+                <div className="dir-meet-name">{m.name}{st === 'Live' && <span className="ml-live">Live</span>}{st === 'Final' && <span className="dir-final">Final</span>}</div>
+                <div className="dir-meet-meta">{[m.venue && m.venue !== '—' ? m.venue : null, m.date, ms.events.length + (ms.events.length === 1 ? ' event' : ' events')].filter(Boolean).join(' · ')}</div>
+                <div className="dir-meet-code">Officials code <span className="lb-code">{S.codeFor(m.id)}</span></div>
+              </div>
+              <div className="dir-meet-actions">
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => go(m.id, 'scoring')}>Scoring</button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => go(m.id, 'live')}>Live results</button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => go(m.id, 'display')}>Display</button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Profile({ user }) {
+  const [editing, setEditing] = React.useState(false);
+  const [name, setName] = React.useState(user.name);
+  const [school, setSchool] = React.useState(user.school);
+  const [city, setCity] = React.useState(user.city);
+  const [state, setState] = React.useState(user.state);
+  const [err, setErr] = React.useState('');
+  const [saved, setSaved] = React.useState(false);
+  const save = async e => {
+    e.preventDefault(); setErr('');
+    try {
+      await auth.updateProfile({ name, school, city, state });
+      setEditing(false); setSaved(true); setTimeout(() => setSaved(false), 2500);
+    } catch (x) { setErr(x.message); }
+  };
+  const cancel = () => { setEditing(false); setErr(''); setName(user.name); setSchool(user.school); setCity(user.city); setState(user.state); };
+  const place = [user.city, user.state].filter(Boolean).join(', ');
+  const missing = t => <span className="dir-missing">{t}</span>;
+  return (
+    <section className="dir-card" aria-labelledby="dir-profile-title">
+      <div className="dir-card-head">
+        <h2 className="dir-h" id="dir-profile-title">Your profile</h2>
+        {!editing && <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditing(true)}>Edit</button>}
+      </div>
+      {editing ? (
+        <form className="dir-form" onSubmit={save} noValidate>
+          <Field id="pf-name" label="Your name" value={name} onChange={setName} autoComplete="name" />
+          <SchoolFields idBase="pf" {...{ school, setSchool, city, setCity, state, setState }} />
+          <p className="dlg-err" role="alert">{err}</p>
+          <div className="dlg-actions">
+            <button type="submit" className="btn btn-primary">Save profile</button>
+            <button type="button" className="btn btn-ghost" onClick={cancel}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <dl className="dir-profile">
+          <div><dt>Name</dt><dd>{user.name}</dd></div>
+          <div><dt>School</dt><dd>{user.school || missing('Add your school')}</dd></div>
+          <div><dt>City, state</dt><dd>{place || missing('Add your city and state')}</dd></div>
+          <div><dt>Email</dt><dd>{user.email}</dd></div>
+        </dl>
+      )}
+      {saved && <p className="dir-ok" role="status">Profile saved.</p>}
+    </section>
+  );
+}
+
+function DirectorApp() {
+  const user = useDirector();
+  return (
+    <div data-screen-label="Meet directors">
+      <header className="app-top">
+        <div className="app-top-inner">
+          <div className="app-top-bar">
+            <a className="app-top-kicker ml-home" href="index.html">← Home</a>
+            <div className="app-top-actions">
+              {user && <button type="button" className="btn-officials" onClick={() => auth.signOut()}>Sign out</button>}
+              <ThemeToggle />
+            </div>
+          </div>
+          <h1 className="app-top-title">{user ? 'Hi, ' + user.name.split(' ')[0] : 'Meet directors'}</h1>
+          <div className="app-top-meta">
+            <span>{user
+              ? [user.school, [user.city, user.state].filter(Boolean).join(', ')].filter(Boolean).join('  |  ') || user.email
+              : 'Sign in to create meets and score them without a code.'}</span>
+          </div>
+        </div>
+      </header>
+      <main className="app-shell">{user ? <React.Fragment><Meets /><Profile key={user.id} user={user} /></React.Fragment> : <SignIn />}</main>
+    </div>
+  );
+}
+
+boot().then(() => createRoot(document.getElementById('root')).render(<DirectorApp />));
