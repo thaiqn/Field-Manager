@@ -31,7 +31,7 @@ function profile(p) {
   for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
   return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }), ...(u.unverified && { unverified: true }) };
+export const publicUser = u => u && { id: u.id, name: u.name, displayName: u.displayName || '', picture: u.picture || null, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }), ...(u.unverified && { unverified: true }) };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -122,7 +122,16 @@ export class Accounts {
     if (this.byId(id).admin) throw new OpError('Site admins can’t be banned.', 403);
     this.patch(id, { banned: on ? this.byId(id).banned || Date.now() : null });
   }
-  deleteUser(id) { this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
+  // The page sends a small square JPEG it has already cropped. null removes the picture.
+  setPicture(id, base64) {
+    this.byId(id);
+    if (base64 === null) { const u = this.patch(id, { picture: undefined }); this.storage.deletePicture(id); return u; }
+    const data = typeof base64 === 'string' && base64.length <= 55000 ? Buffer.from(base64, 'base64') : null;
+    if (!data || data.length < 100 || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new OpError('That picture can’t be used. Try another one.');
+    this.storage.savePicture(id, data);
+    return this.patch(id, { picture: crypto.randomBytes(6).toString('hex') }); // a new value each time, so pages load the new one
+  }
+  deleteUser(id) { this.storage.deletePicture(id); this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
   // A director's public list of meets has its own random address, made when they choose to share it.
   shareList(id, on) {
     this.storage.saveUsers(this.storage.users().map(u => (u.id !== id ? u : { ...u, listId: on ? u.listId || crypto.randomBytes(6).toString('hex') : null })));
@@ -133,7 +142,7 @@ export class Accounts {
     const name = clean(p.name, 80);
     if (!name) throw new OpError('Enter your name.');
     const where = profile(p);
-    this.storage.saveUsers(this.storage.users().map(u => (u.id === id ? { ...u, name, ...where } : u)));
-    return this.storage.users().find(u => u.id === id);
+    if (p.displayName !== undefined) where.displayName = clean(p.displayName, 40).replace(/\s+/g, ' ');
+    return this.patch(id, { name, ...where });
   }
 }

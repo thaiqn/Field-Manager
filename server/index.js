@@ -1,5 +1,6 @@
 // Field Events Live server: pages, accounts, saved results and live updates in one process.
 import http from 'node:http';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -135,6 +136,14 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   });
   app.post('/api/signout', (req, res) => res.set('Set-Cookie', accounts.cookie('')).json(me(null)));
   app.post('/api/profile', (req, res) => res.json(me(accounts.updateProfile(needUser(req).id, req.body || {}))));
+
+  app.post('/api/picture', (req, res) => res.json(me(accounts.setPicture(needUser(req).id, (req.body || {}).image))));
+  // Only the director sees their own picture. The address changes with every new one.
+  app.get('/api/picture', (req, res) => {
+    const u = needUser(req);
+    if (!u.picture) throw new OpError('No picture', 404);
+    res.set({ 'Cache-Control': req.query.v === u.picture ? 'private, max-age=31536000, immutable' : 'no-store', Vary: 'Cookie' }).type('jpeg').send(fs.readFileSync(storage.pictureFile(u.id)));
+  });
 
   app.post('/api/my-list', (req, res) => res.json(me(accounts.shareList(needUser(req).id, (req.body || {}).on === true))));
   app.post('/api/account/password', async (req, res) => {

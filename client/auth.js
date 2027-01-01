@@ -5,6 +5,9 @@ let me = { user: null, owned: [], demo: null, approval: false, mail: false };
 const listeners = new Set();
 const adopt = next => { me = next; listeners.forEach(fn => fn()); if (me.demo && me.demo.id) import('./demo-bar.js'); return me.user; };
 
+export const shownName = user => user.displayName || user.name;
+export const pictureOf = user => (user.picture ? 'api/picture?v=' + user.picture : null);
+
 export const auth = {
   load: async () => adopt(await api('/me')),
   currentUser: () => me.user,
@@ -25,5 +28,6 @@ export const auth = {
   signOut: async () => adopt(await api('/signout', {})),
   shareList: async on => adopt(await api('/my-list', { on })),
   deleteAccount: async (password, meets) => adopt(await api('/account/delete', { password, meets })),
+  setPicture: async image => adopt(await api('/picture', { image })), // base64 JPEG, or null to remove it
   updateProfile: async p => adopt(await api('/profile', p)),
 };

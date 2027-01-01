@@ -2,7 +2,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { marks as M } from '../shared/marks.js';
-import { auth } from './auth.js';
+import { auth, shownName } from './auth.js';
 import { PLACE_FIELDS } from '../shared/ops.js';
 import { SuggestField, StateField } from './place-fields.jsx';
 import { ColorButtons } from './color-picker.jsx';
@@ -641,7 +641,7 @@ function LockScreen({ problem, onUnlock, unlockedMeets, onResume, user }) {
           </div>
           <p className="lock-director">
             {user
-              ? <>Signed in as <strong>{user.name}</strong>. Your meets are listed above. <a href="director.html">Director home</a></>
+              ? <>Signed in as <strong>{shownName(user)}</strong>. Your meets are listed above. <a href="director.html">Director home</a></>
               : <>Meet director? <a href="director.html">Sign in</a> to score your meets without a code.</>}
           </p>
         </div>
@@ -763,7 +763,7 @@ function OfficialApp() {
       </AppTop>
       <div className="app-shell">
         <div className="lock-banner">
-          <span>{owner ? <>Director · <strong>{user && user.name}</strong> · code </> : 'Scoring unlocked · code '}<span className="lb-code">{code}</span></span>
+          <span>{owner ? <>Director · <strong>{user && shownName(user)}</strong> · code </> : 'Scoring unlocked · code '}<span className="lb-code">{code}</span></span>
           {myMeets.length > 1 && (
             <label className="meet-switch">
               <span className="sr-only">Meet</span>

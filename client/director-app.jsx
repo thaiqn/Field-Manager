@@ -1,12 +1,12 @@
 // director-app.jsx — Meet directors: sign in or create an account, see your meets, edit your profile.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { auth } from './auth.js';
+import { auth, shownName } from './auth.js';
 import { ls } from './api.js';
 import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
 import { SuggestField, StateField } from './place-fields.jsx';
-import { useMeetState, useDirector, ThemeToggle, SiteFooter } from './shared-ui.jsx';
+import { useMeetState, useDirector, ThemeToggle, SiteFooter, Face } from './shared-ui.jsx';
 
 // Create a meet sends people here to sign in first; this says where to return.
 const AFTER_LOGIN = 'fel-after-login';
@@ -15,7 +15,7 @@ function takeAfterLogin() {
   ls.del(AFTER_LOGIN);
   return t && t.page === 'create-meet' && Date.now() - t.ts < 10 * 60e3 ? 'create-meet.html' : null;
 }
-const EMPTY = { name: '', school: '', state: '', city: '', section: '', league: '', division: '' };
+const EMPTY = { name: '', displayName: '', school: '', state: '', city: '', section: '', league: '', division: '' };
 const profileOf = user => Object.fromEntries(Object.keys(EMPTY).map(k => [k, user[k] || '']));
 
 // School and place. New meets start with these.
@@ -24,6 +24,7 @@ function ProfileFields({ idBase, form, set }) {
   return (
     <React.Fragment>
       <Field id={idBase + '-name'} label="Your name" value={form.name} onChange={v => set({ name: v })} autoComplete="name" />
+      {idBase === 'pf' && <Field id="pf-display" label="Display name (optional)" value={form.displayName} onChange={v => set({ displayName: v })} autoComplete="nickname" maxLength={40} hint="What the site calls you when you’re signed in, like Coach T. Leave it blank to use your name." />}
       {field('school', 'School', 'e.g. Milpitas High School')}
       <div className="dir-row">
         <StateField id={idBase + '-state'} value={form.state} onChange={v => set({ state: v })} />
@@ -36,12 +37,12 @@ function ProfileFields({ idBase, form, set }) {
     </React.Fragment>
   );
 }
-function Field({ id, label, type = 'text', value, onChange, autoComplete, hint, children }) {
+function Field({ id, label, type = 'text', value, onChange, autoComplete, maxLength, hint, children }) {
   return (
     <div className="form-field">
       <label htmlFor={id}>{label}</label>
       <div className="dir-input">
-        <input id={id} type={type} value={value} autoComplete={autoComplete} onChange={e => onChange(e.target.value)} aria-describedby={hint ? id + '-hint' : undefined} />
+        <input id={id} type={type} value={value} autoComplete={autoComplete} maxLength={maxLength} onChange={e => onChange(e.target.value)} aria-describedby={hint ? id + '-hint' : undefined} />
         {children}
       </div>
       {hint && <span className="form-hint" id={id + '-hint'}>{hint}</span>}
@@ -303,7 +304,7 @@ function DeleteAccount() {
   return (
     <section className="dir-card" aria-labelledby="dir-del-title">
       <h2 className="dir-h" id="dir-del-title">Delete account</h2>
-      <p className="dir-text">Erases your name, email, password and profile. This can’t be undone.</p>
+      <p className="dir-text">Erases your name, picture, email, password and profile. This can’t be undone.</p>
       {!open ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>Delete my account…</button> : (
         <form className="dir-form" onSubmit={submit} noValidate>
           {count > 0 && (
@@ -322,6 +323,44 @@ function DeleteAccount() {
         </form>
       )}
     </section>
+  );
+}
+
+// Crops the middle square and shrinks it here, so only a tiny copy is ever sent. Also drops hidden details such as location.
+const PICTURE_SIZE = 192;
+async function smallJpeg(file) {
+  const img = await createImageBitmap(file), side = Math.min(img.width, img.height);
+  const c = document.createElement('canvas'); c.width = c.height = PICTURE_SIZE;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, PICTURE_SIZE, PICTURE_SIZE); // see-through pictures get a white background
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, PICTURE_SIZE, PICTURE_SIZE);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+function Picture({ user }) {
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  const save = async image => {
+    setBusy(true); setErr('');
+    try { await auth.setPicture(await image()); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const pick = e => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (file) save(() => smallJpeg(file).catch(() => { throw new Error('That file can’t be opened as a picture. Try a JPG or PNG.'); }));
+  };
+  return (
+    <div className="pic">
+      <Face user={user} />
+      <div>
+        <div className="pic-acts">
+          <label className={'btn btn-outline btn-sm pic-file' + (busy ? ' is-busy' : '')}>{busy ? 'Saving…' : user.picture ? 'Change picture' : 'Add a picture'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={pick} /></label>
+          {user.picture && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => save(() => null)}>Remove<span className="sr-only"> picture</span></button>}
+        </div>
+        <p className="form-hint">Only you see your picture. It isn’t shown on results.</p>
+        <p className="dlg-err" role="alert">{err}</p>
+      </div>
+    </div>
   );
 }
 
@@ -346,6 +385,7 @@ function Profile({ user }) {
         <h2 className="dir-h" id="dir-profile-title">Your profile</h2>
         {!editing && <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditing(true)}>Edit</button>}
       </div>
+      <Picture user={user} />
       {editing ? (
         <form className="dir-form" onSubmit={save} noValidate>
           <ProfileFields idBase="pf" form={form} set={patch => setForm(f => ({ ...f, ...patch }))} />
@@ -358,6 +398,7 @@ function Profile({ user }) {
       ) : (
         <dl className="dir-profile">
           <div><dt>Name</dt><dd>{user.name}</dd></div>
+          <div><dt>Display name</dt><dd>{user.displayName || missing('Same as your name')}</dd></div>
           <div><dt>School</dt><dd>{user.school || missing('Add your school')}</dd></div>
           <div><dt>City, state</dt><dd>{place || missing('Add your city and state')}</dd></div>
           <div><dt>Section</dt><dd>{user.section || missing('Add your section')}</dd></div>
@@ -392,7 +433,7 @@ function DirectorApp() {
               <ThemeToggle />
             </div>
           </div>
-          <h1 className="app-top-title">{user ? 'Hi, ' + user.name.split(' ')[0] : 'Meet directors'}</h1>
+          <h1 className="app-top-title">{user ? 'Hi, ' + (user.displayName || user.name.split(' ')[0]) : 'Meet directors'}</h1>
           <div className="app-top-meta">
             <span>{user
               ? [user.school, [user.city, user.state].filter(Boolean).join(', ')].filter(Boolean).join('  |  ') || user.email

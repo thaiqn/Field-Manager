@@ -35,6 +35,7 @@ Run exactly one Machine: two would each hold different results. The server refus
 
 - `meets/`: one file per meet. Deleting a meet erases its file; Fly's daily volume snapshots keep it for 14 days
 - `users.json`: director accounts, with scrambled (scrypt) passwords. `secret`: the sign-in key
+- `pictures/`: one small JPEG for each director who added a picture. Erased when they remove it or delete their account
 - These files hold emails and meet codes, so never post a backup publicly.
 
 - `admin-log.json`: the last 500 things site admins did, with account ids and meet names but no athletes' names

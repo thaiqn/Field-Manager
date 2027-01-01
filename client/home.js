@@ -1,7 +1,6 @@
 // home.js: fills each [data-director-slot] with the signed-in director's link (or a sign-in link).
-import { auth } from './auth.js';
+import { auth, shownName, pictureOf } from './auth.js';
 
-const ICON = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
 function draw() {
   const user = auth.currentUser();
   document.querySelectorAll('[data-director-slot]').forEach(slot => {
@@ -9,8 +8,12 @@ function draw() {
     const a = document.createElement('a');
     a.href = 'director.html';
     if (user) {
-      a.className = 'btn-director'; a.innerHTML = ICON + '<span>Director login</span>';
-      a.setAttribute('aria-label', 'Director panel, signed in as ' + user.name);
+      a.className = 'btn-director';
+      const face = document.createElement(user.picture ? 'img' : 'span'), name = document.createElement('span');
+      face.className = 'face'; name.className = 'who'; name.textContent = shownName(user);
+      if (user.picture) { face.src = pictureOf(user); face.alt = ''; } else { face.textContent = shownName(user)[0].toUpperCase(); face.setAttribute('aria-hidden', 'true'); }
+      a.append(face, name);
+      a.setAttribute('aria-label', 'Director panel, signed in as ' + shownName(user));
     } else if (slot.dataset.directorSlot === 'signin') { a.className = 'hero-director'; a.textContent = 'Director login'; } else return;
     slot.appendChild(a);
   });

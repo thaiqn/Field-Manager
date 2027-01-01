@@ -27,7 +27,9 @@ export class Storage {
     this.meets = path.join(dir, 'meets');
     this.usersFile = path.join(dir, 'users.json');
     this.logFile = path.join(dir, 'admin-log.json');
+    this.pictures = path.join(dir, 'pictures');
     fs.mkdirSync(this.meets, { recursive: true });
+    fs.mkdirSync(this.pictures, { recursive: true });
     // Earlier versions kept a copy of deleted meets. Deleted now means erased, as the privacy policy says.
     fs.rmSync(path.join(dir, 'deleted'), { recursive: true, force: true });
     const keyFile = path.join(dir, 'secret');
@@ -56,6 +58,11 @@ export class Storage {
     return this.usersCache;
   }
   saveUsers(list) { writeDurable(this.usersFile, JSON.stringify(list)); this.usersVersion = null; }
+
+  // One small JPEG per director who added a picture.
+  pictureFile(userId) { return path.join(this.pictures, userId + '.jpg'); }
+  savePicture(userId, data) { writeDurable(this.pictureFile(userId), data); }
+  deletePicture(userId) { fs.rmSync(this.pictureFile(userId), { force: true }); }
 
   // What site admins did, newest first: { ts, by, what, user?, meet?: { id, name } }. People are kept as ids only.
   log() { return fs.existsSync(this.logFile) ? JSON.parse(fs.readFileSync(this.logFile, 'utf8')) : []; }

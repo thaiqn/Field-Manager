@@ -621,3 +621,26 @@ test('the demo start page is not on the real site', async () => {
   assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/');
   await a.stop();
 });
+
+test('a director can set a display name and a picture that only they can see', async () => {
+  const a = await start(), m = await withMeet(a), other = await a.signUp('other@example.com');
+  const base = { name: 'Test Coach', school: 'S', city: 'C', state: 'CA' };
+  assert.equal((await a.call('/profile', { ...base, displayName: '  Coach   T ' }, m.director)).body.user.displayName, 'Coach T');
+  assert.equal((await a.call('/profile', base, m.director)).body.user.displayName, 'Coach T'); // an older page leaves it out
+  assert.equal((await a.call('/profile', { ...base, displayName: '' }, m.director)).body.user.displayName, '');
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(500, 7)]), image = jpeg.toString('base64');
+  const see = (v, who) => fetch(a.url + '/api/picture?v=' + v, { headers: who });
+  assert.equal((await a.call('/picture', { image })).status, 401);
+  for (const bad of ['', 'x', 5, undefined, Buffer.from('<svg onload=alert(1)>'.repeat(20)).toString('base64'), Buffer.concat([jpeg, Buffer.alloc(45000)]).toString('base64')]) assert.equal((await a.call('/picture', { image: bad }, m.director)).status, 400);
+  const first = (await a.call('/picture', { image }, m.director)).body.user.picture, second = (await a.call('/picture', { image }, m.director)).body.user.picture;
+  assert.notEqual(first, second);
+  const got = await see(second, m.director);
+  assert.equal(got.headers.get('content-type'), 'image/jpeg'); assert.match(got.headers.get('cache-control'), /^private/); assert.ok(Buffer.from(await got.arrayBuffer()).equals(jpeg));
+  assert.equal((await see(second, other)).status, 404); assert.equal((await see(second, {})).status, 401);
+  const files = () => fs.readdirSync(path.join(a.dataDir, 'pictures'));
+  assert.equal(files().length, 1);
+  assert.equal((await a.call('/picture', { image: null }, m.director)).body.user.picture, null); assert.equal(files().length, 0);
+  await a.call('/picture', { image }, m.director);
+  assert.equal((await a.call('/account/delete', { password: 'long-enough', meets: 'keep' }, m.director)).status, 200); assert.equal(files().length, 0);
+  await a.stop();
+});

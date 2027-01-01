@@ -242,3 +242,14 @@
 .demo-bar a, .demo-bar button { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: #FDB814; font: 600 14px var(--font-body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .demo-bar a:focus-visible, .demo-bar button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 @media print { .demo-bar { display: none; } }
+
+/* The signed-in director's picture and name */
+.face { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; background: #FDB814; color: #181818; font: 700 11px/1 var(--font-body); }
+.landing img.face { width: 22px; height: 22px; } img.face { box-shadow: 0 0 0 1px #8886; }
+.btn-director { max-width: 190px; padding-left: 6px; } .btn-director .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.pic { display: flex; align-items: center; gap: 16px; margin: 12px 0 16px; }
+@media (max-width: 480px) { .slot-row .btn-director { max-width: 130px; } .page-bar .back-link { white-space: nowrap; } } .pic .face { width: 72px; height: 72px; font-size: 30px; }
+.pic p { margin: 6px 0 0; } .pic .dlg-err:empty { display: none; }
+.pic-acts { display: flex; flex-wrap: wrap; gap: 8px; } .pic-file { position: relative; cursor: pointer; } .pic-file.is-busy { opacity: .6; }
+.pic-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.pic-file:focus-within { outline: 3px solid var(--link); outline-offset: 2px; }
