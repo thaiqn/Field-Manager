@@ -2406,55 +2406,6 @@ body {
   gap: 12px;
   flex-wrap: wrap;
 }
-.school-color {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--sb-ink);
-  cursor: pointer;
-}
-.setup-card .school-color input {
-  flex: none;
-  width: 40px;
-  min-width: 40px;
-  height: 32px;
-  padding: 2px;
-  border: 1px solid var(--sb-border);
-  border-radius: 4px;
-  background: var(--sb-surface);
-  cursor: pointer;
-}
-.school-presets {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.school-swatch {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2px solid var(--sb-surface);
-  box-shadow: 0 0 0 1px var(--sb-border);
-  cursor: pointer;
-  padding: 0;
-}
-.school-swatch.on {
-  box-shadow: 0 0 0 2px var(--sb-ink);
-}
-.school-swatch:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px #0022ff73;
-}
-.school-reset {
-  font-size: 12px;
-}
-.school-reset:disabled {
-  color: var(--sb-gray);
-  text-decoration: none;
-  cursor: default;
-}
 .school-legend {
   font-size: 11px;
   color: var(--sb-gray);
