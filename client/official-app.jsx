@@ -330,9 +330,8 @@ function SchoolInput({ id, value, onChange }) {
 
 // ── Schools: name colour on results ─────────────────────────────
 const SCHOOL_PRESETS = [
-  ['Navy', '#1F3A93'], ['Royal', '#0033A0'], ['Red', '#C8102E'], ['Maroon', '#7A1F3D'],
-  ['Orange', '#E35205'], ['Gold', '#C99700'], ['Green', '#00703C'], ['Teal', '#007C80'],
-  ['Purple', '#5B2C83'], ['Black', '#222222'],
+  ['Red', '#D50A0A'], ['Orange', '#FF6A13'], ['Gold', '#FFC72C'], ['Green', '#00843D'], ['Blue', '#0057D9'],
+  ['Navy', '#14285A'], ['Purple', '#5B2C83'], ['Maroon', '#7A1F3D'], ['Black', '#000000'], ['White', '#FFFFFF'],
 ];
 function SchoolsCard({ state }) {
   const counts = {};

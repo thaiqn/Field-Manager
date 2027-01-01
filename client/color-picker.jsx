@@ -58,7 +58,7 @@ function PickerBox({ id, label, value, taken, presets, onChange, onRemove, onClo
     <div className="cp" id={id} ref={box} tabIndex={-1} role="dialog" aria-label={label} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
       <div className="cp-presets" role="group" aria-label="Preset colors">
         {presets.map(([name, hex]) => (
-          <button key={hex} type="button" className={'cp-preset' + (text.toUpperCase() === hex ? ' on' : '')} style={{ background: hex }} title={name} aria-label={name} aria-pressed={text.toUpperCase() === hex} disabled={isTaken(hex)} onClick={() => { setText(hex); use(hex); }} />
+          <button key={hex} type="button" className={'cp-preset' + (text.toUpperCase() === hex ? ' on' : '')} style={{ background: hex }} title={name} aria-label={name} aria-pressed={text.toUpperCase() === hex} onClick={() => { if (isTaken(hex)) { setErr(`${name} is already the other color.`); return; } setText(hex); use(hex); }} />
         ))}
       </div>
       <div
