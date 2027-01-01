@@ -203,6 +203,7 @@ function Meets({ user }) {
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => go(m.id, 'scoring')}>Scoring</button>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => go(m.id, 'live')}>Live results</button>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => go(m.id, 'display')}>Display</button>
+                {!user.pending && !user.unverified && <a className="btn btn-outline btn-sm" href={'create-meet.html#copy=' + m.id}>Copy<span className="sr-only"> {m.name}</span></a>}
               </div>
             </li>
           );

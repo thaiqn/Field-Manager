@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { applyOp, blankMeet, summarize, OpError, OWNER_OPS } from '../shared/ops.js';
+import { applyOp, blankMeet, copyMeet, summarize, OpError, OWNER_OPS } from '../shared/ops.js';
 import { Storage } from './storage.js';
 import { newMeetCode } from './codes.js';
 import { Mailer } from './mail.js';
@@ -233,6 +233,9 @@ export async function createServer({ dataDir, demo = false, mailer = new Mailer(
     if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403);
     if (u.pending) throw new OpError('Your account is waiting for the site admin to approve it. You can create meets after that.', 403);
     if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
+    const from = b.copyFrom == null ? null : find(b.copyFrom);
+    if (from && from.ownerId !== u.id) throw new OpError('You can only copy your own meets.', 403);
+    if (from) b.events = [];
     if (!Array.isArray(b.events) || b.events.length > 60) throw new OpError('Pick at least one field event.');
     const id = 'm-' + crypto.randomBytes(6).toString('hex');
     let state = blankMeet(id, b);
@@ -240,6 +243,7 @@ export async function createServer({ dataDir, demo = false, mailer = new Mailer(
       const args = { id: `e-${id}-${i}`, flightId: `f-${id}-${i}`, name: e && e.name, kind: e && e.kind, format: e && e.format };
       state = applyOp(state, { name: 'addEvent', args }, Date.now());
     });
+    if (from) state = copyMeet(state, from.state, b.rosters === true);
     const rec = { code: newCode(), ownerId: u.id, createdAt: Date.now(), state, done: [] };
     commit(rec);
     res.json({ id, code: rec.code });

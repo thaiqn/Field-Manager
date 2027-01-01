@@ -4,6 +4,7 @@ Live field-event scoring and results for track meets. One Node server serves the
 
 - `/` home, `/results.html` all meets, `/live.html` one meet for spectators, `/display.html` big screen
 - `/scoring.html` for officials, opened with a meet's 6-letter code
+- `/print.html` results on a plain page to print or save as a PDF. Opened from Live results and Setup
 - `/qr.html` a page to print with a QR code, for live results or for officials. Opened from Setup
 - `/director.html` and `/create-meet.html` for meet directors, who sign in with an account
 
@@ -50,11 +51,16 @@ To put back meets from a file made with Download backup (only adds missing meets
 - Site admins get `/admin.html`, where they can approve and ban directors, reset passwords, hide names, hand over or delete meets, download a backup and read the log. Only `server/make-admin.js` makes one.
 - Passwords are reset on `/admin.html` or with the command above. With email set up, directors can also use "Forgot password?".
 - Email goes through Resend (`server/mail.js`) and only confirms new directors' addresses and resets passwords. It is off until the key is set: `fly secrets set RESEND_API_KEY=...` (sending access only, limited to the sending domain). Keep open and click tracking off in Resend, as the privacy page promises no tracking. The sender and link addresses are in `fly.toml`.
+- Wind is asked for only in events named long jump or triple jump, and is always optional. Over 2.0 m/s the mark still counts for places but earns no record badge.
+- Team points cover field events only. They are off until someone picks a scoring in Setup. Athletes who tie share the points for the places they cover. There is no limit on how many athletes a school can score.
+- Copying a meet never copies marks or hidden athletes. Only the meet's own director can copy it.
+- Following an athlete saves their ids in that browser only. Nothing is sent to the server.
 - A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.
 
 ## Code
 
 - `shared/`: ranking, units, finals and every allowed change to a meet, used by both the server and the pages
 - `server/`: accounts, codes, saving, live updates. `client/`: the pages (React). `public/`: HTML and styles
+- `shared/events.js` reads event names, such as "JV Girls LJ". `shared/results.js` works out final places and team points
 - `shared/roster.js` reads pasted or uploaded rosters
 - `public/places/` holds city names by state for suggestions, from kelvins/US-Cities-Database (MIT) plus some California cities it lacks. Section and league suggestions are in `client/places.js`.

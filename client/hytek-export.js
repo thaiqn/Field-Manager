@@ -62,6 +62,7 @@ function eRecord({ evNum, ev, flightIdx, flightName, row, units }) {
   f[10] = 'F';                                 // round = finals
   f[11] = mark;                                // result mark
   f[12] = units === 'metric' ? 'M' : 'E';      // measurement
+  if (row.best != null && row.wind != null) f[13] = row.wind.toFixed(1); // wind, m/s
   f[14] = row.overallPlace;                    // overall place
   f[15] = row.place;                           // heat (flight) place
   f[16] = flightIdx + 1;                       // heat (flight) number

@@ -50,6 +50,10 @@
 
     <form class="director-body" id="create-meet" novalidate>
       <div class="director-grid">
+        <div class="form-field full" id="cm-from-row" hidden>
+          <label for="cm-from">Start from</label>
+          <select id="cm-from"><option value="">A blank meet</option></select>
+        </div>
         <div class="form-field full">
           <label for="cm-name">Meet name</label>
           <input id="cm-name" name="name" placeholder="Los Altos @ Milpitas" autocomplete="off" required>
@@ -85,7 +89,12 @@
         <p class="form-hint full">Filled in from <a href="director.html">your profile</a>. Change anything for this meet.</p>
       </div>
 
-      <fieldset class="ev-set">
+      <div class="cm-copy" id="cm-copy" hidden>
+        <p><strong>Copied from the old meet</strong><span id="cm-copy-what"></span></p>
+        <label class="cm-check"><input type="checkbox" id="cm-rosters" checked><span><strong id="cm-rosters-t">Copy the rosters too</strong>Names, schools, bibs and seed marks. Results are never copied.</span></label>
+      </div>
+
+      <fieldset class="ev-set" id="cm-ev-set">
         <legend>Field events</legend>
         <div id="cm-events"></div>
       </fieldset>

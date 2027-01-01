@@ -2,6 +2,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { store as S, boot } from './store.js';
+import { useFollow, FollowPanel, FollowStar } from './follow.jsx';
+import { TeamPoints } from './team-points.jsx';
 import {
   useMeetState, useUnits, AppTop, SegUnits, Chips,
   OfficialsDialog, AutoNote, SiteFooter, HorizBoard, VertBoard, flightStatus, eventStatus, combineFlights, canCombine, eventFlights, finalsFlight,
@@ -37,6 +39,9 @@ function SpectatorApp() {
   const [flightId, setFlightId] = React.useState(() => {
     try { return new URLSearchParams(location.hash.slice(1)).get('flight'); } catch (e) { return null; }
   });
+  const follow = useFollow(state);
+  const star = a => <FollowStar follow={follow} athlete={a} />;
+  const POINTS = '__points', showPoints = eventId === POINTS && !!state.meet.scoring;
   const COMBINED = '__combined';
   const showCombined = event && flightId === COMBINED && canCombine(event);
   const flight = event && (showCombined ? combineFlights(event) :
@@ -47,8 +52,7 @@ function SpectatorApp() {
   // Sort + school filter stay put while switching events and flights.
   const [view, setView] = React.useState({ sort: 'placement', hidden: [] });
 
-  const firstEvent = React.useRef(eventId);
-  React.useEffect(() => { if (eventId !== firstEvent.current) { firstEvent.current = eventId; setFlightId(null); } }, [eventId]);
+  const pickEvent = (id, fid = null) => { setEventId(id); setFlightId(fid); };
 
 
   // tick so the "just-changed" pulse window expires naturally
@@ -80,12 +84,13 @@ function SpectatorApp() {
         </a>
       </AppTop>
       <div className="app-shell">
-        <a className="ml-back" href="results.html">← All meets</a>
+        <div className="lv-links"><a className="ml-back" href="results.html">← All meets</a><a className="ml-back" href={'print.html#meet=' + state.meet.id}>Print results</a></div>
+        <FollowPanel state={state} follow={follow} units={units} onOpen={pickEvent} />
         <Chips
-          items={state.events.map(e => ({ id: e.id, label: e.name, status: eventStatus(e) }))}
-          value={event.id} onChange={setEventId}
+          items={state.events.map(e => ({ id: e.id, label: e.name, status: eventStatus(e) })).concat(state.meet.scoring ? [{ id: POINTS, label: 'Team points', status: null }] : [])}
+          value={showPoints ? POINTS : event.id} onChange={id => pickEvent(id)}
         />
-        {eventFlights(event).length > 1 && (
+        {!showPoints && eventFlights(event).length > 1 && (
           <Chips
             items={eventFlights(event).map(f => ({ id: f.id, label: f.name, status: flightStatus(f) }))
               .concat(canCombine(event) ? [{ id: COMBINED, label: 'Combined', status: null }] : [])}
@@ -93,10 +98,10 @@ function SpectatorApp() {
           />
         )}
 
-        {flight.type === 'horizontal' ? (
-          <HorizBoard event={event} flight={flight} units={units} showHero lastChange={state.lastChange} view={view} onView={setView} />
+        {showPoints ? <TeamPoints state={state} /> : flight.type === 'horizontal' ? (
+          <HorizBoard star={star} event={event} flight={flight} units={units} showHero lastChange={state.lastChange} view={view} onView={setView} />
         ) : (
-          <VertBoard event={event} flight={flight} units={units} showHero lastChange={state.lastChange} view={view} onView={setView} />
+          <VertBoard star={star} event={event} flight={flight} units={units} showHero lastChange={state.lastChange} view={view} onView={setView} />
         )}
 
         <AutoNote />

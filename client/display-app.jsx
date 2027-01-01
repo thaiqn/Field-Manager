@@ -35,6 +35,7 @@ function Cells({ flight, athleteId, units, nowRound, size, justIdx }) {
           <span key={i} className={x.cls + (flight.finals && i < 3 ? ' va-att-prelim' : '') + (i === justIdx ? ' justin-cell' : '')}>
             <span aria-hidden={x.sr ? 'true' : undefined}>{x.text}</span>
             {x.sr && <span className="sr-only">{x.sr}</span>}
+            {x.wind && <small>{x.wind}</small>}
           </span>
         );
       })}
@@ -115,7 +116,7 @@ function Standings({ rows, units, vertical, started, event, max, fa }) {
       <ol className="dsp-stand-list" style={{ '--rows': max }}>
         {shown.map(r => {
           const a = r.athlete;
-          const badges = started ? M.badgesFor(r.best, a, event.recordM) : [];
+          const badges = started ? M.rowBadges(r, event.recordM) : [];
           return (
             <li key={a.id} ref={refFor(a.id)} className={'dsp-st' + (vertical && r.out ? ' is-out' : '') + (fa && fa.ids.has(a.id) ? ' is-alive' : '')}>
               <span className="dsp-st-place">{started && r.best != null ? r.place : '·'}</span>
@@ -155,7 +156,7 @@ function HorizDisplay({ event, flight, units, lastChange }) {
 
   if (!hero || (!just && status !== 'live')) return <FinalBoard event={event} ranked={ranked} units={units} status={status} />;
   const heroRow = rowOf(hero);
-  const heroBadges = heroRow ? M.badgesFor(heroRow.best, hero, event.recordM) : [];
+  const heroBadges = heroRow ? M.rowBadges(heroRow, event.recordM) : [];
   const marks = flight.marks[hero.id] || [];
   const isBest = just && just.entry.t === 'mark' && bestIdxOf(marks) === just.round;
   const topRight = !just
@@ -226,7 +227,7 @@ function VertDisplay({ event, flight, units, lastChange }) {
   };
   if (!hero) return <FinalBoard event={event} ranked={ranked} units={units} status={status} vertical />;
   const heroRow = rowOf(hero.id);
-  const heroBadges = heroRow ? M.badgesFor(heroRow.best, hero, event.recordM) : [];
+  const heroBadges = heroRow ? M.rowBadges(heroRow, event.recordM) : [];
   const tries = triesAt(hero.id, hIdx);
   return (
     <div className="dsp-main">

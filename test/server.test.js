@@ -12,6 +12,10 @@ import { createServer } from '../server/index.js';
 import { applyOp, blankMeet } from '../shared/ops.js';
 import { rank } from '../client/suggest.js';
 import { shortName } from '../shared/ops.js';
+import { eventResults, pointsFor, teamPoints, fmtPoints } from '../shared/results.js';
+import { hasWind } from '../shared/events.js';
+import { marks as M } from '../shared/marks.js';
+import { hytek } from '../client/hytek-export.js';
 import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
@@ -493,4 +497,79 @@ test('email: retries use one key, and give up on a refusal', async () => {
   replies = [[403, { name: 'validation_error', statusCode: 403, message: 'The domain is not verified' }]];
   assert.equal(await m.send('confirm', { id: 'u-1', email: 'c@example.com' }, 'T'), false);
   assert.equal(seen.length, 3); s.close();
+});
+
+test('wind is saved with a jump, and a wind-aided mark wins places but not records', async () => {
+  const a = await start(), m = await withMeet(a);
+  const put = entry => a.op(m.id, 'recordMark', { ...m.mark(5), entry }, m.official);
+  assert.equal((await put({ t: 'mark', v: 5, w: 2.14 })).body.events[0].flights[0].marks['a-shot1'][0].w, 2.1);
+  for (const w of ['1', 21, NaN, {}]) assert.equal((await put({ t: 'mark', v: 5, w })).status, w !== w ? 200 : 400, String(w)); // NaN is sent as null: no wind
+  assert.deepEqual((await put({ t: 'foul', w: 1 })).body.events[0].flights[0].marks['a-shot1'][0], { t: 'foul' });
+  await a.stop();
+  const ath = [{ id: 'x', prM: 5 }, { id: 'y' }], rows = M.rankHorizontal(ath, { x: [{ t: 'mark', v: 5.5, w: 2.1 }, { t: 'mark', v: 4.9, w: 2 }], y: [{ t: 'mark', v: 5.2, w: -1 }] });
+  assert.deepEqual(rows.map(r => [r.athlete.id, r.place, r.aided]), [['x', 1, true], ['y', 2, false]]);
+  assert.deepEqual(M.rowBadges(rows[0], 5.1), ['W']); assert.deepEqual(M.rowBadges(rows[1], 5.1), ['MR']);
+  assert.equal(M.fmtWind(-1.2), '−1.2'); assert.equal(M.fmtWind(0), '0.0');
+  const ev = (name, kind = 'horizontal') => hasWind({ name, kind });
+  assert.deepEqual([ev('JV Girls LJ'), ev('Boys Triple Jump'), ev('Boys Shot Put'), ev('Girls High Jump', 'vertical')], [true, true, false, false]);
+});
+
+// Girls long jump (two flights, finals) and high jump, with scoring.
+function pointsMeet() {
+  let s = blankMeet('m-1', { name: 'Dual' });
+  const op = (name, args) => { s = applyOp(s, { name, args }, 1); };
+  op('addEvent', { id: 'e-long', flightId: 'f-long1', name: 'Girls Long Jump', kind: 'horizontal', format: 'open4' });
+  op('addFlight', { eid: 'e-long', id: 'f-long2', name: 'Flight 2' });
+  op('addEvent', { id: 'e-high', flightId: 'f-high1', name: 'Boys High Jump', kind: 'vertical', format: 'standard' });
+  const add = (eid, fid, id, team) => op('addAthlete', { eid, fid, id, name: 'Jo ' + id.slice(2), team, bib: '', seedM: 0 });
+  const mark = (fid, id, v) => { add('e-long', fid, id, id.endsWith('b') ? 'Beta' : 'Alpha'); op('recordMark', { eid: 'e-long', fid, athleteId: id, round: 0, entry: v ? { t: 'mark', v, w: 1.3 } : { t: 'foul' } }); };
+  mark('f-long1', 'a-one-a', 5); mark('f-long2', 'a-two-b', 5.2); mark('f-long1', 'a-thr-a', 4.8); mark('f-long2', 'a-fou-b', 4.8); mark('f-long1', 'a-fiv-b', 0);
+  add('e-high', 'f-high1', 'a-six-a', 'Alpha');
+  return { s, op: (n, a) => { op(n, a); return s; } };
+}
+
+test('team points: places run across flights, ties share points, no mark scores nothing', () => {
+  const { op } = pointsMeet();
+  assert.throws(() => op('setScoring', { places: [3, 5] })); assert.throws(() => op('setScoring', { places: 'x' })); assert.throws(() => op('setScoring', { places: [0] })); assert.throws(() => op('setScoring', { places: Array(17).fill(1) }));
+  const s = op('setScoring', { places: [5, 3, 1] });
+  assert.deepEqual(eventResults(s.events[0])[0].rows.map(r => [r.athlete.id, r.place]), [['a-two-b', 1], ['a-one-a', 2], ['a-thr-a', 3], ['a-fou-b', 3]]);
+  const [girls, boys] = teamPoints(s);
+  assert.equal(girls.name, 'Girls'); assert.deepEqual(girls.teams.map(t => [t.team, t.points, t.place]), [['Beta', 5.5, 1], ['Alpha', 3.5, 2]]);
+  assert.equal(boys.name, 'Boys'); assert.deepEqual([boys.teams, boys.done, boys.going], [[], 0, 0]);
+  const three = [1, 2, 2, 2].map((place, i) => ({ place, athlete: { id: 'z' + i } }));
+  assert.equal(pointsFor(three, [10, 8, 6, 4]).z3, 6); assert.deepEqual([0.5, 5.5, 10, 4 / 3].map(fmtPoints), ['½', '5½', '10', '1.33']);
+  assert.equal(op('setScoring', { places: [] }).meet.scoring, undefined);
+  const line = hytek.buildResults(s, 'metric').split(/\r?\n/).find(l => l.startsWith('E;') && l.includes('two-b'));
+  assert.equal(line.split(';')[12], '1.3'); assert.equal(line.split(';')[13], '1');
+});
+
+test('copying a meet: same events and settings, no marks, rosters only when asked, own meets only', async () => {
+  const a = await start(), m = await withMeet(a), other = await a.signUp('other@example.com');
+  await a.op(m.id, 'recordMark', m.mark(12), m.official);
+  await a.op(m.id, 'setScoring', { places: [5, 3, 1] }, m.official);
+  await a.op(m.id, 'setTeamColor', { team: 'MHS', color: '#0022FF' }, m.official);
+  await a.op(m.id, 'addFlight', { eid: m.shot.eid, id: 'f-second', name: 'Girls B' }, m.official);
+  await a.op(m.id, 'addAthlete', { ...m.shot, id: 'a-gone1', name: 'Private Person', team: 'MHS', bib: '9', seedM: 1 }, m.official);
+  await a.op(m.id, 'hideAthlete', { ...m.shot, athleteId: 'a-gone1' }, m.director);
+  const old = (await a.call('/meets/' + m.id)).body, copy = (who, more) => a.call('/meets', { name: 'Next Meet', venue: 'Track', date: 'May 1', copyFrom: m.id, ...more }, who);
+  assert.equal((await copy(other)).status, 403); assert.equal((await copy({})).status, 401); assert.equal((await copy(m.director, { copyFrom: 'm-nope' })).status, 404);
+  const made = (await copy(m.director, { rosters: true })).body, s = (await a.call('/meets/' + made.id)).body;
+  assert.notEqual(made.code, m.code); assert.equal(s.meet.name, 'Next Meet'); assert.equal(s.meet.date, 'May 1');
+  assert.deepEqual(s.meet.scoring, [5, 3, 1]); assert.deepEqual(s.meet.teamColors, old.meet.teamColors);
+  assert.deepEqual(s.events.map(e => [e.name, e.kind, e.format, e.finalsSize, e.flights.map(f => f.name)]), old.events.map(e => [e.name, e.kind, e.format, e.finalsSize, e.flights.map(f => f.name)]));
+  assert.deepEqual(s.events[1].flights[0].heights, old.events[1].flights[0].heights); assert.equal(s.events[1].flights[0].fiveAlive, old.events[1].flights[0].fiveAlive);
+  assert.deepEqual(s.events.flatMap(e => e.flights.flatMap(f => f.athletes.map(x => x.name))), ['Shot Athlete', 'High Athlete']);
+  assert.deepEqual(s.events[0].flights[0].marks, {}); assert.ok(!JSON.stringify(s).includes('a-shot1'));
+  // The copy can be scored, and the old meet doesn't change.
+  const f = s.events[0].flights[0];
+  assert.equal((await a.op(made.id, 'recordMark', { eid: s.events[0].id, fid: f.id, athleteId: f.athletes[0].id, round: 0, entry: { t: 'mark', v: 9 } }, m.director)).status, 200);
+  assert.deepEqual((await a.call('/meets/' + m.id)).body, old);
+  const bare = (await a.call('/meets/' + (await copy(m.director)).body.id)).body;
+  assert.equal(bare.events.length, 2); assert.ok(bare.events.every(e => e.flights.every(x => !x.athletes.length)));
+  // Initials stay initials.
+  const short = (await a.call('/meets/' + (await copy(m.director, { rosters: true, initials: true })).body.id)).body;
+  assert.equal(short.events[0].flights[0].athletes[0].name, 'S. Athlete');
+  await a.op(m.id, 'useInitials', {}, m.director);
+  assert.equal((await a.call('/meets/' + (await copy(m.director, { rosters: true })).body.id)).body.meet.initials, true);
+  await a.stop();
 });

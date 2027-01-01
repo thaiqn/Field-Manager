@@ -9,6 +9,8 @@ import { ColorButtons } from './color-picker.jsx';
 import { store as S, boot } from './store.js';
 import { SchoolInput } from './school-input.jsx';
 import { SeedFields, seedText, readSeed, RosterLine, RosterImport } from './roster.jsx';
+import { ScoringCard } from './team-points.jsx';
+import { hasWind } from '../shared/events.js';
 import { hytek } from './hytek-export.js';
 import {
   SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, eventFlights, finalsFlight,
@@ -32,12 +34,21 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
   const [inches, setInches] = React.useState(null);
   const [frac, setFrac] = React.useState(0);
   const [mstr, setMstr] = React.useState('');
+  const windy = hasWind(event), hadWind = existing && existing.w != null ? existing.w : null;
+  const [wind, setWind] = React.useState(hadWind == null ? '' : String(Math.abs(hadWind)));
+  const [against, setAgainst] = React.useState(hadWind < 0);
+  React.useEffect(() => { setWind(hadWind == null ? '' : String(Math.abs(hadWind))); setAgainst(hadWind < 0); }, [target.athleteId, target.round]);
   React.useEffect(() => { const f = baseFeet(); setFeet(f); setWin(f - 2); setInches(null); setFrac(0); setMstr(''); }, [target.athleteId, target.round]);
 
   const valM = units === 'imperial'
     ? (inches != null ? M.fi(feet, inches + frac) : null)
     : (parseFloat(mstr) > 0 ? +parseFloat(mstr).toFixed(2) : null);
 
+  const windOk = /^(\d{1,2}(\.\d?)?|\.\d)?$/.test(wind) && !(parseFloat(wind) >= 10); // 14 is almost surely a missed decimal point
+  const w = windy && wind && windOk ? (against ? -1 : 1) * parseFloat(wind) + 0 : null;
+  const withWind = v => ({ t: 'mark', v, ...(w != null && { w }) });
+  // The wind can come in after the mark: then only the wind is saved.
+  const windOnly = windy && valM == null && !!existing && existing.t === 'mark' && w !== hadWind;
   const commit = entry => {
     S.recordMark(event.id, flight.id, target.athleteId, target.round, entry);
     onSaved({ athleteId: target.athleteId, round: target.round, prev: existing || null, entry, name: athlete.name });
@@ -104,11 +115,24 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
           </div>
         )}
 
+        {windy && (
+          <div className="pad-wind">
+            <label htmlFor="pad-wind">Wind<small>optional</small></label>
+            <div className="seg seg-light" role="group" aria-label="Wind direction">
+              <button type="button" className={against ? '' : 'on'} aria-pressed={!against} aria-label="Tailwind, plus" onClick={() => setAgainst(false)}>+</button>
+              <button type="button" className={against ? 'on' : ''} aria-pressed={against} aria-label="Headwind, minus" onClick={() => setAgainst(true)}>−</button>
+            </div>
+            <input id="pad-wind" inputMode="decimal" autoComplete="off" maxLength={4} placeholder="0.0" value={wind} aria-invalid={!windOk} aria-describedby="pad-wind-note" onChange={e => setWind(e.target.value.replace(',', '.'))} />
+            <span>m/s</span>
+            <p id="pad-wind-note" role="status">{!windOk ? 'Type the wind like 1.4' : w > M.MAX_WIND ? 'Wind-aided: counts for places, not as a record' : ''}</p>
+          </div>
+        )}
+
         <div className="pad-actions">
           <button type="button" className="pad-btn pad-btn-foul" onClick={() => commit({ t: 'foul' })}>Foul</button>
           <button type="button" className="pad-btn pad-btn-pass" onClick={() => commit({ t: 'pass' })}>Pass</button>
-          <button type="button" className="pad-btn pad-btn-save" disabled={valM == null} onClick={() => commit({ t: 'mark', v: valM })}>
-            {valM != null ? 'Save ' + M.fmtMark(valM, units) : 'Save mark'}
+          <button type="button" className="pad-btn pad-btn-save" disabled={(valM == null && !windOnly) || (windy && !windOk)} onClick={() => commit(withWind(valM == null ? existing.v : valM))}>
+            {windOnly ? 'Save wind' : valM != null ? 'Save ' + M.fmtMark(valM, units) : 'Save mark'}
           </button>
         </div>
         {existing && (
@@ -125,7 +149,7 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
 function UndoToast({ saved, units, onUndo, onDone }) {
   React.useEffect(() => { const t = setTimeout(onDone, 8000); return () => clearTimeout(t); }, [saved]);
   const e = saved.entry;
-  const what = !e ? 'Cleared' : e.t === 'foul' ? 'Foul' : e.t === 'pass' ? 'Pass' : M.fmtMark(e.v, units);
+  const what = !e ? 'Cleared' : e.t === 'foul' ? 'Foul' : e.t === 'pass' ? 'Pass' : M.fmtMark(e.v, units) + (e.w != null ? ', wind ' + M.fmtWind(e.w) : '');
   return (
     <div className="undo-toast" role="status">
       <span>Saved <strong>{what}</strong> · {saved.name}, att. {saved.round + 1}</span>
@@ -490,6 +514,13 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
       <RosterImport state={state} event={event} units={units} />
 
       <SchoolsCard state={state} />
+      <ScoringCard key={state.meet.id} meet={state.meet} />
+
+      <div className="setup-card">
+        <h3 className="setup-title">Printable results</h3>
+        <p className="lock-dek" style={{ margin: 0 }}>A clean page to post, hand to coaches or save as a PDF.</p>
+        <div className="setup-row"><a className="btn btn-outline btn-sm" href={'print.html#meet=' + state.meet.id}>Open results to print</a></div>
+      </div>
 
       <div className="setup-card">
         <h3 className="setup-title">Export — Hy-Tek Meet Manager</h3>

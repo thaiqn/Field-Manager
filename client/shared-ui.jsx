@@ -292,6 +292,7 @@ function Badge({ kind }) {
   if (kind === 'MR') return <span className="badge-mr">Meet Record</span>;
   if (kind === 'PR') return <span className="badge-pr">New PR</span>;
   if (kind === 'SB') return <span className="badge-sb">Season Best</span>;
+  if (kind === 'W') return <span className="badge-w" title="More than 2.0 m/s of tailwind. It counts for places, not as a record.">Wind-aided</span>;
   if (kind === 'Q') return <span className="badge-q">Finalist</span>;
   return null;
 }
@@ -302,13 +303,15 @@ function attInfo(entry, i, bestIdx, units, isNow) {
   if (!entry) return { cls: 'va-att is-pending', text: '', sr: 'pending' };
   if (entry.t === 'foul') return { cls: 'va-att is-foul', text: 'x', sr: 'foul' };
   if (entry.t === 'pass') return { cls: 'va-att is-pass', text: 'P', sr: 'pass' };
-  return { cls: 'va-att' + (i === bestIdx ? ' is-best' : ''), text: M.fmtMark(entry.v, units) };
+  const wind = entry.w != null ? M.fmtWind(entry.w) + (M.isAided(entry) ? ' w' : '') : '';
+  return { cls: 'va-att' + (i === bestIdx ? ' is-best' : '') + (wind ? ' has-wind' : ''), text: M.fmtMark(entry.v, units), wind };
 }
 function AttText({ x }) {
   return (
     <React.Fragment>
       <span aria-hidden={x.sr ? 'true' : undefined}>{x.text}</span>
       {x.sr && <span className="sr-only">{x.sr}</span>}
+      {x.wind && <small><span className="sr-only">wind </span>{x.wind}</small>}
     </React.Fragment>
   );
 }
@@ -585,7 +588,7 @@ function BoardHead({ status, eyebrow, title, meta }) {
 }
 
 // ── Horizontal board ────────────────────────────────────────────
-function HorizBoard({ event, flight, units, showHero, lastChange, interactive, selected, onSelect, view: viewProp, onView }) {
+function HorizBoard({ star, event, flight, units, showHero, lastChange, interactive, selected, onSelect, view: viewProp, onView }) {
   const combined = !!flight.combined;
   const ranked = M.rankHorizontal(flight.athletes, flight.marks);
   const [view, setView] = useBoardView(viewProp, onView);
@@ -641,7 +644,7 @@ function HorizBoard({ event, flight, units, showHero, lastChange, interactive, s
         {rows.map(r => {
           const a = r.athlete;
           const bi = bestIdxOf(flight.marks[a.id]);
-          const badges = (started ? M.badgesFor(r.best, a, event.recordM) : [])
+          const badges = (started ? M.rowBadges(r, event.recordM) : [])
             .concat(!flight.finals && qualified && qualified.indexOf(a.id) >= 0 ? ['Q'] : []);
           const rowChanged = fresh && lastChange.athleteId === a.id;
           const isSel = interactive && selected && selected.athleteId === a.id;
@@ -654,7 +657,7 @@ function HorizBoard({ event, flight, units, showHero, lastChange, interactive, s
               <div className="bd-place">{started ? r.place : '·'}</div>
               <div className="va-id">
                 <div className="va-name">
-                  <span>{a.name}</span>
+                  <span className="va-nm">{star && star(a)}<span>{a.name}</span></span>
                   {badges.length > 0 && <Badges kinds={badges} />}
                 </div>
                 <div className="va-team"><strong><TeamName team={a.team} /></strong> · Seed {M.fmtMark(a.seedM, units)}{combined && a.flightName ? ' · ' + a.flightName : ''}</div>
@@ -676,10 +679,10 @@ function HorizBoard({ event, flight, units, showHero, lastChange, interactive, s
                       <button
                         key={i + (cellChanged ? '-' + lastChange.rev : '')}
                         type="button"
-                        aria-label={a.name + ', attempt ' + (i + 1) + ': ' + (x.sr || x.text)}
+                        aria-label={a.name + ', attempt ' + (i + 1) + ': ' + (x.sr || x.text) + (x.wind ? ', wind ' + x.wind : '')}
                         className={x.cls + ' tappable' + (cellChanged ? ' just-changed' : '') + (selCell ? ' sel' : '')}
                         onClick={() => onSelect(a.id, i)}
-                      ><span aria-hidden="true">{x.text}</span></button>
+                      ><span aria-hidden="true">{x.text}</span>{x.wind && <small aria-hidden="true">{x.wind}</small>}</button>
                     );
                   }
                   return <span key={i + (cellChanged ? '-' + lastChange.rev : '')} className={x.cls + (cellChanged ? ' just-changed' : '')}><AttText x={x} /></span>;
@@ -738,7 +741,7 @@ function FiveAliveStrip({ flight, fa, units }) {
   );
 }
 
-function VertBoard({ event, flight, units, lastChange, showHero, view: viewProp, onView }) {
+function VertBoard({ star, event, flight, units, lastChange, showHero, view: viewProp, onView }) {
   const ranked = M.rankVertical(flight.athletes, flight.heights, flight.attempts);
   const [view, setView] = useBoardView(viewProp, onView);
   const rosterIdx = id => flight.athletes.findIndex(a => a.id === id);
@@ -859,13 +862,13 @@ function VertBoard({ event, flight, units, lastChange, showHero, view: viewProp,
         {rows.map(r => {
           const a = r.athlete;
           const rec = flight.attempts[a.id] || {};
-          const badges = started ? M.badgesFor(r.best, a, event.recordM) : [];
+          const badges = started ? M.rowBadges(r, event.recordM) : [];
           return (
             <React.Fragment key={a.id}>
               <div className={'hj-ath' + (r.out ? ' hj-row-out' : '') + (r.best != null ? ' podium-' + Math.min(r.place, 4) : '') + (fa && fa.ids.has(a.id) ? ' is-alive' : '')}>
                 <div className="bd-place">{started ? r.place : '·'}</div>
                 <div>
-                  <div className="hj-ath-name">{a.name} <AliveTag fa={fa} id={a.id} /></div>
+                  <div className="hj-ath-name">{star && star(a)}{a.name} <AliveTag fa={fa} id={a.id} /></div>
                   <div className="hj-ath-sub">
                     <TeamName team={a.team} />{r.best != null ? ' · ' + M.fmtHeight(r.best, units) : ''} {r.out ? <span className="out">out</span> : started ? <span className="in">in</span> : null}
                     {badges.length > 0 && <Badges kinds={badges} />}

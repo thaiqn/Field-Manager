@@ -2,6 +2,7 @@
 // Nothing here changes a meet. The page shows the result for review first.
 import { marks } from './marks.js';
 import { shortName, MAX_PER_FLIGHT } from './ops.js';
+import { gender, readEvent } from './events.js';
 
 export const MAX_ROWS = 2000;
 export const COLUMNS = [
@@ -78,17 +79,6 @@ export function parseSeed(source) {
 }
 
 // ── Events ────────────────────────────────────────────────────
-const DISCIPLINES = [
-  ['Long Jump', /\b(long ?jump|lj)\b/], ['Triple Jump', /\b(triple ?jump|tj)\b/], ['High Jump', /\b(high ?jump|hj)\b/, 'vertical'], ['Pole Vault', /\b(pole ?vault|pv)\b/, 'vertical'],
-  ['Shot Put', /\b(shot ?put|shot|sp)\b/], ['Discus', /\b(discus( throw)?|disc|dt)\b/], ['Javelin', /\b(javelin( throw)?|jav|jt)\b/], ['Hammer', /\b(hammer( throw)?|ht)\b/], ['Weight Throw', /\b(weight( throw)?|wt)\b/],
-];
-const gender = t => (/\b(girls?|women'?s?|womens|female|w|f|g)\b/.test(t) ? 'Girls' : /\b(boys?|men'?s?|mens|male|m|b)\b/.test(t) ? 'Boys' : '');
-const LEVELS = [['JV', /\b(jv|junior varsity)\b/], ['Frosh-Soph', /\b(f\/?s|frosh.?soph\w*|fr.?so|freshm[ae]n.?sophomores?)\b/], ['Frosh', /\b(frosh|freshm[ae]n)\b/], ['Varsity', /\b(varsity|var)\b/]];
-export function readEvent(label, who = '') {
-  const t = String(label).toLowerCase().replace(/[_.]/g, ' '), d = DISCIPLINES.find(x => x[1].test(t));
-  const level = (LEVELS.find(x => x[1].test(t)) || [''])[0];
-  return { who: gender(t) || gender(String(who).toLowerCase()), what: d ? d[0] : '', kind: d && d[2] ? 'vertical' : 'horizontal', level };
-}
 const squash = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // The meet's event a label most likely means, or null.
 export function matchEvent(events, label, who) {

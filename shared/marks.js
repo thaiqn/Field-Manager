@@ -39,11 +39,18 @@ function cmpHoriz(x, y) {
   }
   return 0;
 }
-// -> [{athlete, sorted, best, place}] sorted by standing; no-mark athletes last (roster order)
+// More than 2.0 m/s of tailwind: the mark still counts for places, but not as a record.
+const MAX_WIND = 2;
+const isAided = e => e.w > MAX_WIND;
+const fmtWind = w => (w > 0 ? '+' : w < 0 ? '−' : '') + Math.abs(w).toFixed(1);
+// -> [{athlete, sorted, best, place, wind, aided, legal}] sorted by standing; no-mark athletes last (roster order)
 function rankHorizontal(athletes, marks) {
   const rows = athletes.map((a, i) => {
     const sorted = sortedMarks(marks[a.id]);
-    return { athlete: a, sorted, best: sorted.length ? sorted[0] : null, rosterIdx: i };
+    const best = sorted.length ? sorted[0] : null, at = (marks[a.id] || []).filter(e => e && e.t === 'mark');
+    // `wind` goes with the best mark. `legal` is the best mark that wasn't wind-aided, the one that can count as a record.
+    const top = at.filter(e => e.v === best).sort((x, y) => isAided(x) - isAided(y))[0];
+    return { athlete: a, sorted, best, wind: top && top.w, aided: !!top && isAided(top), legal: Math.max(0, ...at.filter(e => !isAided(e)).map(e => e.v)) || null, rosterIdx: i };
   });
   rows.sort((x, y) => {
     const c = cmpHoriz(x, y);
@@ -166,11 +173,13 @@ function badgesFor(best, athlete, recordM) {
   else if (athlete.sbM && best > athlete.sbM + 1e-9) out.push('SB');
   return out;
 }
+// For a row from rankHorizontal or rankVertical: a wind-aided mark says so, and never earns a record badge.
+function rowBadges(r, recordM) { return badgesFor(r.legal === undefined ? r.best : r.legal, r.athlete, recordM).concat(r.aided ? ['W'] : []); }
 // Kept for older callers: the highest badge only.
 function badgeFor(best, athlete, recordM) { return badgesFor(best, athlete, recordM)[0] || null; }
 
 export const marks = {
   fi, toInches, fmtImperial, fmtMetric, fmtMark, fmtHeight, unitSuffix,
   sortedMarks, rankHorizontal, horizOrder, horizNextUp, horizCurRound, flightStarted,
-  vertStats, isEliminated, rankVertical, vertQueue, FIVE_ALIVE, vertNextUp, vertAlive, badgeFor, badgesFor,
+  vertStats, isEliminated, rankVertical, vertQueue, FIVE_ALIVE, vertNextUp, vertAlive, badgeFor, badgesFor, rowBadges, MAX_WIND, isAided, fmtWind,
 };

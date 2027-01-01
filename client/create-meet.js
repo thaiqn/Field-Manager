@@ -30,7 +30,37 @@ const prefill = () => {
   const last = store.listMeets().filter(ms => store.isOwner(ms.meet.id)).pop();
   PLACE.forEach(k => { const el = $('cm-' + k); if (!el.value) el.value = user[k] || (last && last.meet[k]) || ''; });
 };
-store.loadList().then(prefill, () => {});
+
+// Start from one of this director's own meets. Also opened as create-meet.html#copy=ID from the director page.
+const source = () => store.listMeets().find(ms => ms.meet.id === $('cm-from').value && store.isOwner(ms.meet.id));
+const initials = $('cm-initials');
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+function lockInitials() { // full names were erased in the old meet, so its roster can only be copied as initials
+  const from = source(), must = !!from && !!from.meet.initials && $('cm-rosters').checked;
+  if (must) initials.checked = true; else if (initials.disabled) initials.checked = false;
+  initials.disabled = must;
+}
+function pickSource() {
+  const from = source();
+  $('cm-copy').hidden = !from; $('cm-ev-set').hidden = !!from;
+  if (from) {
+    $('cm-copy-what').textContent = plural(from.events.length, 'event') + ' (' + from.events.map(e => e.name).join(', ') + '), with their flights, formats, heights, school colors and team points.';
+    $('cm-rosters-t').textContent = 'Copy the rosters too (' + plural(from.athletes || 0, 'entry').replace('entrys', 'entries') + ')';
+    $('cm-name').value = from.meet.name; $('cm-venue').value = from.meet.venue === '—' ? '' : from.meet.venue || '';
+    PLACE.forEach(k => { $('cm-' + k).value = from.meet[k] || ''; });
+  }
+  lockInitials();
+}
+function fillSources() {
+  const mine = store.listMeets().filter(ms => store.isOwner(ms.meet.id) && ms.events.length).reverse(), now = $('cm-from').value;
+  $('cm-from').replaceChildren(new Option('A blank meet', ''), ...mine.map(ms => new Option('A copy of ' + ms.meet.name + (ms.meet.date ? ', ' + ms.meet.date : ''), ms.meet.id)));
+  $('cm-from-row').hidden = !mine.length;
+  const want = now || new URLSearchParams(location.hash.slice(1)).get('copy');
+  if (want && mine.some(ms => ms.meet.id === want)) { $('cm-from').value = want; if (!now) pickSource(); }
+}
+$('cm-from').addEventListener('change', pickSource);
+$('cm-rosters').addEventListener('change', lockInitials);
+store.loadList().then(() => { fillSources(); prefill(); }, () => {});
 
 const gate = () => {
   const user = auth.currentUser();
@@ -40,7 +70,7 @@ const gate = () => {
     $('cm-wait-text').textContent = 'We sent you an email with a link. Open it, then reload this page. You can send it again from your director page.';
   }
   $('cm-main').hidden = !user || waiting; $('cm-gate').hidden = !!user; $('cm-wait').hidden = !waiting;
-  prefill();
+  fillSources(); prefill();
   if (user && user.school && !$('cm-venue').value) $('cm-venue').value = user.school;
 };
 $('cm-signin').addEventListener('click', () => ls.set('fel-after-login', JSON.stringify({ page: 'create-meet', ts: Date.now() })));
@@ -51,13 +81,14 @@ form.addEventListener('input', () => { err.textContent = ''; });
 form.addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('cm-name').value.trim(), venue = $('cm-venue').value.trim(), iso = $('cm-date').value;
-  const events = [...form.querySelectorAll('input[name=events]:checked')].map(x => ({ name: x.value, kind: x.dataset.kind, format: 'final3' }));
+  const from = source();
+  const events = from ? from.events : [...form.querySelectorAll('input[name=events]:checked')].map(x => ({ name: x.value, kind: x.dataset.kind, format: 'final3' }));
   if (!name) { err.textContent = 'Give the meet a name.'; $('cm-name').focus(); return; }
   if (!events.length) { err.textContent = 'Pick at least one field event.'; form.querySelector('input[name=events]').focus(); return; }
   const date = iso ? longDate(iso) : '';
   submit.disabled = true;
   try {
-    const made = await store.createMeet({ name, venue, date, dateISO: iso || null, events, initials: $('cm-initials').checked, ...where() });
+    const made = await store.createMeet({ name, venue, date, dateISO: iso || null, ...(from ? { copyFrom: from.meet.id, rosters: $('cm-rosters').checked } : { events }), initials: $('cm-initials').checked, ...where() });
     store.openMeet(made.id);
     $('done-setup').href = 'scoring.html#meet=' + made.id + '&tab=setup';
     $('done-live').href = 'live.html#meet=' + made.id;
@@ -68,4 +99,4 @@ form.addEventListener('submit', async e => {
   } catch (x) { err.textContent = x.message; }
   submit.disabled = false;
 });
-$('create-another').addEventListener('click', () => { form.reset(); done.hidden = true; form.hidden = false; gate(); $('cm-name').focus(); });
+$('create-another').addEventListener('click', () => { form.reset(); done.hidden = true; form.hidden = false; history.replaceState(null, '', location.pathname); pickSource(); gate(); $('cm-name').focus(); });

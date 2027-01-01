@@ -228,6 +228,7 @@ export const store = {
     return send('updateMeet', { name, venue, date, dateISO: isoOf(date, old), ...where });
   },
   setTeamColors: (team, [hex = null, hex2 = null]) => send('setTeamColor', { team, hex, hex2 }),
+  setScoring: places => send('setScoring', { places }),
   addEvent: (name, kind, format) => send('addEvent', { id: 'e-' + uid(), flightId: 'f-' + uid(), name, kind, format }),
   addFlight: (eid, name) => send('addFlight', { eid, id: 'f-' + uid(), name }),
   setEventFormat: (eid, format) => send('setEventFormat', { eid, format }),

@@ -123,7 +123,7 @@ function makeFlight(ev, id, name) {
 }
 function entry(e) {
   if (e == null) return null;
-  if (e.t === 'mark') return { t: 'mark', v: num(e.v, 0.01, 120, 'Mark') };
+  if (e.t === 'mark') return { t: 'mark', v: num(e.v, 0.01, 120, 'Mark'), ...(e.w != null && { w: Math.round(num(e.w, -20, 20, 'Wind') * 10) / 10 + 0 }) }; // w: wind in m/s, + behind the jumper
   if (e.t === 'foul' || e.t === 'pass') return { t: e.t };
   return bad('Unknown attempt result');
 }
@@ -205,6 +205,14 @@ const ops = {
     if (colors.size > 200) bad('Too many school colors');
     s.meet.teamColors = Object.fromEntries(colors);
     s.meet.teamColors2 = Object.fromEntries(second);
+    return { type: 'meet' };
+  },
+  // Points for 1st, 2nd and so on, for the Team points table. An empty list turns it off.
+  setScoring(s, a) {
+    if (!Array.isArray(a.places) || a.places.length > 16) bad('Use up to 16 scoring places');
+    a.places.forEach((p, i) => { num(p, 0, 100, 'Points'); if (i && p > a.places[i - 1]) bad('Points can’t go up for a lower place'); });
+    if (a.places.length && !a.places[0]) bad('First place needs points');
+    if (a.places.length) s.meet.scoring = a.places.map(p => Math.round(p * 10) / 10); else delete s.meet.scoring;
     return { type: 'meet' };
   },
   addEvent(s, a) {
@@ -301,6 +309,26 @@ export function applyOp(state, op, ts) {
   return s;
 }
 
+// A new meet made from an old one: the same events, flights, formats and settings, with no marks.
+// Athletes come along only when asked. Hidden ones never do.
+export function copyMeet(state, from, rosters) {
+  const s = JSON.parse(JSON.stringify(state)), src = from.meet, id = s.meet.id; let n = 0;
+  for (const k of ['teamColors', 'teamColors2', 'scoring']) if (src[k]) s.meet[k] = JSON.parse(JSON.stringify(src[k]));
+  if (rosters && src.initials) s.meet.initials = true; // the full names are gone, so the copy can't show them
+  s.events = from.events.map(old => {
+    const ev = { id: `e-${id}-c${n++}`, name: old.name, kind: old.kind, recordM: old.recordM || null, flights: [] };
+    if (ev.kind === 'horizontal') Object.assign(ev, { format: old.format, finalsSize: old.finalsSize, finals: { athleteIds: null, marks: {} } });
+    else ev.vertFormat = jumpOrder(old.vertFormat);
+    ev.flights = old.flights.map(f => ({
+      ...makeFlight(ev, `f-${id}-c${n++}`, f.name),
+      ...(f.type === 'vertical' && { heights: f.heights.slice() }),
+      athletes: !rosters ? [] : f.athletes.filter(a => !a.hidden).map(a => ({ id: `a-${id}-c${n++}`, name: s.meet.initials && !src.initials ? shortName(a.name) : a.name, team: a.team, bib: a.bib, seedM: a.seedM })),
+    }));
+    return ev;
+  });
+  return s;
+}
+
 // What lists of meets need: no athletes or marks.
 export function summarize(s) {
   const teams = {};
@@ -308,5 +336,6 @@ export function summarize(s) {
   return {
     summary: true, meet: s.meet, teams: Object.entries(teams),
     events: s.events.map(e => ({ id: e.id, name: e.name, status: eventStatus(e) })),
+    athletes: s.events.reduce((n, e) => n + e.flights.reduce((k, f) => k + f.athletes.filter(a => !a.hidden).length, 0), 0),
   };
 }
