@@ -3,8 +3,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { marks as M } from '../shared/marks.js';
 import { auth } from './auth.js';
-import { US_STATES } from '../shared/us-states.js';
-import { suggestions } from './places.js';
+import { PLACE_FIELDS } from '../shared/ops.js';
+import { SuggestField, StateField } from './place-fields.jsx';
 import { store as S, boot } from './store.js';
 import { hytek } from './hytek-export.js';
 import {
@@ -458,27 +458,23 @@ function JumpOrderCard({ event }) {
 
 // ── Where the meet belongs: what people filter by on Meet results ──
 function PlaceCard({ meet, setMeet }) {
-  const field = k => (
-    <div className="form-field" key={k}>
-      <label htmlFor={'pl-' + k}>{PLACE_LABELS[k]}</label>
-      {k === 'state' ? (
-        <select id="pl-state" value={meet.state || ''} onChange={e => { const next = { ...meet, state: e.target.value }; setMeet(next); S.updateMeet(next); }}>
-          <option value="">Choose…</option>
-          {US_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-        </select>
-      ) : (
-        <React.Fragment>
-          <input id={'pl-' + k} list={'pl-' + k + '-list'} maxLength={60} value={meet[k] || ''} onChange={e => setMeet({ ...meet, [k]: e.target.value })} onBlur={() => S.updateMeet(meet)} />
-          <datalist id={'pl-' + k + '-list'}>{suggestions(k, meet.state).map(v => <option key={v} value={v} />)}</datalist>
-        </React.Fragment>
-      )}
-    </div>
-  );
+  const user = useDirector();
+  const save = patch => { const next = { ...meet, ...patch }; setMeet(next); S.updateMeet(next); };
+  const fill = user && S.isOwner(meet.id) ? Object.fromEntries(PLACE_FIELDS.filter(k => !meet[k] && user[k]).map(k => [k, user[k]])) : {};
   return (
     <div className="setup-card">
       <h3 className="setup-title">Location and league</h3>
       <p className="lock-dek" style={{ margin: 0 }}>Helps people find this meet with the filters on Meet results. Leave out anything that doesn’t apply.</p>
-      <div className="setup-grid">{['state', 'city', 'section', 'league', 'division'].map(field)}</div>
+      <div className="setup-grid">
+        <StateField id="pl-state" value={meet.state || ''} onChange={state => save({ state })} />
+        {['city', 'section', 'league', 'division'].map(k => (
+          <SuggestField
+            key={k} id={'pl-' + k} label={PLACE_LABELS[k]} field={k} where={meet} value={meet[k] || ''}
+            onChange={v => setMeet({ ...meet, [k]: v })} onPick={v => save({ [k]: v })} onBlur={v => S.updateMeet({ ...meet, [k]: v })}
+          />
+        ))}
+      </div>
+      {Object.keys(fill).length > 0 && <div><button type="button" className="btn btn-outline btn-sm" onClick={() => save(fill)}>Fill blanks from my profile</button></div>}
     </div>
   );
 }

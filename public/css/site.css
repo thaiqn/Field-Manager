@@ -32,7 +32,7 @@
 .mf .form-field input, .mf .form-field select { width: 100%; min-height: 48px; font-size: 16px; color: inherit; }
 .mf-toggle { display: none; min-height: 48px; white-space: nowrap; }
 .mf-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-.mf-filters select:disabled { opacity: 1; color: var(--ink-500); background: var(--sb-surface-2); }
+.mf-filters select:disabled { opacity: 1; color: var(--ink-500); background-color: var(--sb-surface-2); }
 .mf-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 14px; }
 .mf-count .link-btn { min-height: 44px; }
 .mf + .ml-group { margin-top: 20px; }
@@ -41,3 +41,16 @@
   .mf-filters { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mf-filters.is-open { display: grid; }
 }
+
+/* One arrow for every dropdown, the same distance from the edge in every browser. .bd-select draws its own. */
+:root select:not(.bd-select select) {
+  -webkit-appearance: none; appearance: none; padding-right: 36px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23808080' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center; background-size: 12px;
+}
+.ac-list[hidden] { display: none; }
+.ac-opt { min-height: 24px; font-weight: 500; }
+.director-grid .form-hint { margin: 0; }
+.director-grid .form-hint a { color: var(--link); }
+.dir-row { align-items: start; }
+@media (max-width: 599px) { .setup-row > .form-field:first-child { flex-basis: 100% !important; } }

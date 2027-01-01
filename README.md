@@ -44,3 +44,4 @@ Useful commands:
 
 - `shared/`: ranking, units, finals and every allowed change to a meet, used by both the server and the pages
 - `server/`: accounts, codes, saving, live updates. `client/`: the pages (React). `public/`: HTML and styles
+- `public/places/` holds city names by state for suggestions, from kelvins/US-Cities-Database (MIT) plus some California cities it lacks. Section and league suggestions are in `client/places.js`.

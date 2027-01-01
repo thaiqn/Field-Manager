@@ -22,9 +22,11 @@ function profile(p) {
   if (!school) throw new OpError('Enter your school.');
   if (!city) throw new OpError('Enter your city.');
   if (!US_STATES.some(s => s[0] === state)) throw new OpError('Choose your state.');
-  return { school, city, state };
+  const extra = {}; // optional, and left as they are when a page doesn't send them
+  for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
+  return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, listId: u.listId || null };
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }

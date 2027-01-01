@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createServer } from '../server/index.js';
+import { rank } from '../client/suggest.js';
 import { shortName } from '../shared/ops.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
@@ -229,4 +230,24 @@ test('pages may load only from this site, and results stay out of search engines
   assert.equal((await fetch(a.url + '/live.html')).headers.get('x-robots-tag'), 'noindex');
   assert.equal((await fetch(a.url + '/privacy.html')).headers.get('x-robots-tag'), null);
   await a.stop();
+});
+
+test('a profile keeps its section, league and division, also when an older page leaves them out', async () => {
+  const a = await start(), m = await withMeet(a), base = { name: 'Test Coach', school: 'Test High', city: 'Milpitas', state: 'CA' };
+  const save = async p => (await a.call('/profile', p, m.director)).body.user;
+  const got = await save({ ...base, section: 'CIF  Central Coast ', league: 'SCVAL', division: 'De Anza' });
+  assert.deepEqual([got.section, got.league, got.division], ['CIF Central Coast', 'SCVAL', 'De Anza']);
+  assert.equal((await save(base)).league, 'SCVAL');
+  assert.equal((await save({ ...base, league: '' })).league, '');
+  const fresh = (await a.call('/signup', { ...base, email: 'new@example.com', password: 'long-enough', league: 'BVAL' })).body.user;
+  assert.deepEqual([fresh.league, fresh.section], ['BVAL', '']);
+  await a.stop();
+});
+
+test('suggestions match the start of a name first, then later words and notes', () => {
+  const o = ['Los Altos', 'San Jose', 'Milpitas', 'Altadena'].map(value => ({ value })).concat({ value: 'SCVAL', note: 'Santa Clara Valley' });
+  assert.deepEqual(rank(o, 'alt').map(x => x.value), ['Altadena', 'Los Altos']);
+  assert.deepEqual(rank(o, 'santa cl').map(x => x.value), ['SCVAL']);
+  assert.equal(rank(o, '').length, 5);
+  assert.deepEqual(rank(Array(50).fill(o[0]), ''), []);
 });

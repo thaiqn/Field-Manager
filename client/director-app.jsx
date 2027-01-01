@@ -5,7 +5,7 @@ import { auth } from './auth.js';
 import { ls } from './api.js';
 import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
-import { US_STATES } from '../shared/us-states.js';
+import { SuggestField, StateField } from './place-fields.jsx';
 import { useMeetState, useDirector, ThemeToggle, SiteFooter } from './shared-ui.jsx';
 
 // Create a meet sends people here to sign in first; this says where to return.
@@ -15,35 +15,24 @@ function takeAfterLogin() {
   ls.del(AFTER_LOGIN);
   return t && t.page === 'create-meet' && Date.now() - t.ts < 10 * 60e3 ? 'create-meet.html' : null;
 }
-const knownSchools = () => [...new Set(S.listMeets().flatMap(ms => ms.teams.map(t => t[0])))].sort();
+const EMPTY = { name: '', school: '', state: '', city: '', section: '', league: '', division: '' };
+const profileOf = user => Object.fromEntries(Object.keys(EMPTY).map(k => [k, user[k] || '']));
 
-function StateField({ id, value, onChange }) {
-  return (
-    <div className="form-field">
-      <label htmlFor={id}>State</label>
-      <select id={id} value={value} onChange={e => onChange(e.target.value)} autoComplete="address-level1">
-        <option value="">Choose…</option>
-        {US_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-      </select>
-    </div>
-  );
-}
-function SchoolFields({ school, setSchool, city, setCity, state, setState, idBase }) {
-  const list = idBase + '-schools';
+// School and place. New meets start with these.
+function ProfileFields({ idBase, form, set }) {
+  const field = (k, label, placeholder) => <SuggestField id={idBase + '-' + k} label={label} field={k} where={form} value={form[k]} onChange={v => set({ [k]: v })} placeholder={placeholder} />;
   return (
     <React.Fragment>
-      <div className="form-field">
-        <label htmlFor={idBase + '-school'}>School</label>
-        <input id={idBase + '-school'} list={list} value={school} onChange={e => setSchool(e.target.value)} autoComplete="organization" placeholder="e.g. Milpitas High School" />
-        <datalist id={list}>{knownSchools().map(s => <option key={s} value={s} />)}</datalist>
-      </div>
+      <Field id={idBase + '-name'} label="Your name" value={form.name} onChange={v => set({ name: v })} autoComplete="name" />
+      {field('school', 'School', 'e.g. Milpitas High School')}
       <div className="dir-row">
-        <div className="form-field">
-          <label htmlFor={idBase + '-city'}>City</label>
-          <input id={idBase + '-city'} value={city} onChange={e => setCity(e.target.value)} autoComplete="address-level2" />
-        </div>
-        <StateField id={idBase + '-state'} value={state} onChange={setState} />
+        <StateField id={idBase + '-state'} value={form.state} onChange={v => set({ state: v })} />
+        {field('city', 'City')}
+        {field('section', 'Section (optional)')}
+        {field('league', 'League (optional)')}
+        {field('division', 'Division (optional)')}
       </div>
+      <span className="form-hint">New meets start with these details. You can change them for each meet.</span>
     </React.Fragment>
   );
 }
@@ -62,12 +51,9 @@ function Field({ id, label, type = 'text', value, onChange, autoComplete, hint, 
 
 function SignIn() {
   const [mode, setMode] = React.useState('signin');
-  const [name, setName] = React.useState('');
+  const [form, setForm] = React.useState(EMPTY);
   const [email, setEmail] = React.useState('');
   const [pw, setPw] = React.useState('');
-  const [school, setSchool] = React.useState('');
-  const [city, setCity] = React.useState('');
-  const [state, setState] = React.useState('');
   const [show, setShow] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState('');
@@ -77,7 +63,7 @@ function SignIn() {
     setErr(''); setBusy(true);
     try {
       if (mode === 'signin') await auth.signIn(email, pw);
-      else await auth.signUp({ name, email, password: pw, school, city, state });
+      else await auth.signUp({ ...form, email, password: pw });
       const next = takeAfterLogin();
       if (next) location.href = next;
     } catch (x) { setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
@@ -90,8 +76,7 @@ function SignIn() {
       <div className="otabs" role="tablist" aria-label="Account">{tab('signin', 'Sign in')}{tab('signup', 'Create account')}</div>
       <h2 className="sr-only" id="dir-auth-title">{mode === 'signin' ? 'Sign in' : 'Create a meet director account'}</h2>
       <form className="dir-form" onSubmit={submit} noValidate>
-        {mode === 'signup' && <Field id="dir-name" label="Your name" value={name} onChange={setName} autoComplete="name" />}
-        {mode === 'signup' && <SchoolFields idBase="dir" {...{ school, setSchool, city, setCity, state, setState }} />}
+        {mode === 'signup' && <ProfileFields idBase="dir" form={form} set={patch => setForm(f => ({ ...f, ...patch }))} />}
         <Field id="dir-email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
         <Field
           id="dir-pw" label="Password" type={show ? 'text' : 'password'} value={pw} onChange={setPw}
@@ -233,20 +218,17 @@ function DeleteAccount() {
 
 function Profile({ user }) {
   const [editing, setEditing] = React.useState(false);
-  const [name, setName] = React.useState(user.name);
-  const [school, setSchool] = React.useState(user.school);
-  const [city, setCity] = React.useState(user.city);
-  const [state, setState] = React.useState(user.state);
+  const [form, setForm] = React.useState(() => profileOf(user));
   const [err, setErr] = React.useState('');
   const [saved, setSaved] = React.useState(false);
   const save = async e => {
     e.preventDefault(); setErr('');
     try {
-      await auth.updateProfile({ name, school, city, state });
+      await auth.updateProfile(form);
       setEditing(false); setSaved(true); setTimeout(() => setSaved(false), 2500);
     } catch (x) { setErr(x.message); }
   };
-  const cancel = () => { setEditing(false); setErr(''); setName(user.name); setSchool(user.school); setCity(user.city); setState(user.state); };
+  const cancel = () => { setEditing(false); setErr(''); setForm(profileOf(user)); };
   const place = [user.city, user.state].filter(Boolean).join(', ');
   const missing = t => <span className="dir-missing">{t}</span>;
   return (
@@ -257,8 +239,7 @@ function Profile({ user }) {
       </div>
       {editing ? (
         <form className="dir-form" onSubmit={save} noValidate>
-          <Field id="pf-name" label="Your name" value={name} onChange={setName} autoComplete="name" />
-          <SchoolFields idBase="pf" {...{ school, setSchool, city, setCity, state, setState }} />
+          <ProfileFields idBase="pf" form={form} set={patch => setForm(f => ({ ...f, ...patch }))} />
           <p className="dlg-err" role="alert">{err}</p>
           <div className="dlg-actions">
             <button type="submit" className="btn btn-primary">Save profile</button>
@@ -270,6 +251,9 @@ function Profile({ user }) {
           <div><dt>Name</dt><dd>{user.name}</dd></div>
           <div><dt>School</dt><dd>{user.school || missing('Add your school')}</dd></div>
           <div><dt>City, state</dt><dd>{place || missing('Add your city and state')}</dd></div>
+          <div><dt>Section</dt><dd>{user.section || missing('Add your section')}</dd></div>
+          <div><dt>League</dt><dd>{user.league || missing('Add your league')}</dd></div>
+          <div><dt>Division</dt><dd>{user.division || missing('None')}</dd></div>
           <div><dt>Email</dt><dd>{user.email}</dd></div>
         </dl>
       )}

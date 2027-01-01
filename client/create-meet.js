@@ -4,6 +4,7 @@ import { auth } from './auth.js';
 import { ls } from './api.js';
 import { store } from './store.js';
 import { suggestions } from './places.js';
+import { attachSuggest } from './suggest.js';
 import { US_STATES } from '../shared/us-states.js';
 
 const $ = id => document.getElementById(id);
@@ -18,18 +19,18 @@ const form = $('create-meet'), done = $('create-done'), err = $('cm-err'), submi
   $('cm-events').appendChild(group);
 });
 
-// Where the meet belongs: starts with the director's own place and the league of their last meet.
+// Where the meet belongs: starts with the director's profile, then whatever their last meet used.
 const PLACE = ['state', 'city', 'section', 'league', 'division'];
 $('cm-state').insertAdjacentHTML('beforeend', US_STATES.map(([code, name]) => `<option value="${code}">${name}</option>`).join(''));
-const suggest = () => PLACE.slice(1).forEach(k => $('cm-' + k + '-list').replaceChildren(...suggestions(k, $('cm-state').value).map(v => new Option('', v))));
-$('cm-state').addEventListener('change', suggest);
+const where = () => Object.fromEntries(PLACE.map(k => [k, $('cm-' + k).value.trim()]));
+PLACE.slice(1).forEach(k => attachSuggest($('cm-' + k), () => suggestions(k, where())));
+attachSuggest($('cm-venue'), () => suggestions('school'));
 const prefill = () => {
   const user = auth.currentUser(); if (!user) return;
   const last = store.listMeets().filter(ms => store.isOwner(ms.meet.id)).pop();
-  PLACE.forEach(k => { if (!$('cm-' + k).value) $('cm-' + k).value = (last && k !== 'city' && last.meet[k]) || (k === 'city' || k === 'state' ? user[k] : '') || ''; });
-  suggest();
+  PLACE.forEach(k => { const el = $('cm-' + k); if (!el.value) el.value = user[k] || (last && last.meet[k]) || ''; });
 };
-store.loadList().then(prefill, suggest);
+store.loadList().then(prefill, () => {});
 
 const gate = () => {
   const user = auth.currentUser();
@@ -51,7 +52,7 @@ form.addEventListener('submit', async e => {
   const date = iso ? longDate(iso) : '';
   submit.disabled = true;
   try {
-    const made = await store.createMeet({ name, venue, date, dateISO: iso || null, events, initials: $('cm-initials').checked, ...Object.fromEntries(PLACE.map(k => [k, $('cm-' + k).value.trim()])) });
+    const made = await store.createMeet({ name, venue, date, dateISO: iso || null, events, initials: $('cm-initials').checked, ...where() });
     store.openMeet(made.id);
     $('done-setup').href = 'scoring.html#meet=' + made.id + '&tab=setup';
     $('done-live').href = 'live.html#meet=' + made.id;
