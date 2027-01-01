@@ -67,7 +67,7 @@
 /* School colors */
 .team-flag { display: inline-block; width: .8em; height: .8em; margin-right: .4em; vertical-align: -.06em; border-radius: 2px; background: linear-gradient(90deg, var(--c1) 50%, var(--c2) 50%); box-shadow: 0 0 0 1px #8888; }
 .cp-wrap { position: relative; display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
-.cp-btn { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px 0 12px; border: 1px solid var(--sb-border); border-radius: 6px; background: var(--sb-surface); color: var(--sb-ink); font: 600 14px var(--font-body); cursor: pointer; }
+.cp-btn { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px 0 12px; border: 1px solid var(--sb-border); border-radius: var(--r-md); background: var(--sb-surface); color: var(--sb-ink); font: 600 14px var(--font-body); cursor: pointer; }
 .cp-btn:hover:not(:disabled), .cp-btn[aria-expanded=true] { background: var(--sb-surface-2); border-color: var(--sb-ink); }
 .cp-btn:disabled { opacity: .45; cursor: default; }
 .cp-dot { width: 22px; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px #8888; }
