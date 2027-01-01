@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import { Resend } from 'resend';
+import { Mailer } from '../server/mail.js';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
@@ -436,4 +439,58 @@ test('site admin: approval, password reset, handing over a meet, names, log, bac
   const b = await start(a.dataDir);
   assert.equal((await b.call('/unlock', { code: m.code })).body.id, m.id);
   await b.stop();
+});
+
+test('email: new directors confirm their address, and a reset link works once', async () => {
+  const sent = [], mailer = { on: true, ok: true, send: async (kind, u, token) => { sent.push({ kind, to: u.email, token }); return mailer.ok; } };
+  const a = await start(undefined, { mailer }), last = () => sent[sent.length - 1], tick = () => new Promise(r => setTimeout(r, 30));
+  mailer.ok = false; // a mail problem doesn't block signing up
+  const c = await a.signUp('coach@example.com');
+  mailer.ok = true;
+  assert.equal((await a.call('/me', undefined, c)).body.user.unverified, true);
+  assert.deepEqual([last().kind, last().to], ['confirm', 'coach@example.com']);
+  assert.equal((await a.call('/meets', MEET, c)).status, 403);
+  await a.call('/profile', { name: 'N', school: 'S', city: 'C', state: 'CA', unverified: false }, c);
+  assert.equal((await a.call('/meets', MEET, c)).status, 403);
+  const confirm = last().token;
+  assert.equal((await a.call('/account/confirm', { token: confirm.slice(0, -1) + (confirm.endsWith('0') ? '1' : '0') })).status, 410);
+  assert.equal((await a.call('/password/reset', { token: confirm, password: 'another-long-one' })).status, 410); // one kind of link can't do the other's job
+  assert.equal((await a.call('/account/send-confirm', {}, c)).status, 200);
+  assert.equal((await a.call('/account/confirm', { token: confirm })).status, 200);
+  assert.equal((await a.call('/meets', MEET, c)).status, 200);
+
+  // Same answer with or without an account, and nothing is sent to strangers.
+  const n = sent.length;
+  const known = await a.call('/password/forgot', { email: 'Coach@Example.com ' }), unknown = await a.call('/password/forgot', { email: 'nobody@example.com' });
+  await tick();
+  assert.deepEqual([known.status, known.body], [unknown.status, unknown.body]);
+  assert.equal(sent.length, n + 1); assert.equal(last().kind, 'reset');
+  const use = password => a.call('/password/reset', { token: last().token, password });
+  assert.equal((await use('short')).status, 400);
+  const two = await Promise.all([use('first-new-password'), use('other-new-password')]);
+  assert.deepEqual(two.map(x => x.status).sort(), [200, 410]);
+  assert.equal((await a.call('/me', undefined, c)).body.user, null); // earlier sign-ins end
+  assert.equal((await a.call('/signin', { email: 'coach@example.com', password: 'long-enough' })).status, 401);
+  // Only a few emails an hour to one address.
+  assert.equal((await a.call('/password/forgot', { email: 'coach@example.com' })).status, 429);
+  await a.stop();
+
+  const b = await start(a.dataDir, { mailer: { on: false } }); // no key: everything works as before
+  assert.equal((await b.call('/password/forgot', { email: 'coach@example.com' })).status, 404);
+  assert.ok(!(await b.call('/me', undefined, await b.signUp('plain@example.com'))).body.user.unverified);
+  await b.stop();
+});
+
+test('email: retries use one key, and give up on a refusal', async () => {
+  const seen = []; let replies = [];
+  const s = http.createServer((req, res) => { let d = ''; req.on('data', x => { d += x; }).on('end', () => { seen.push({ key: req.headers['idempotency-key'], body: JSON.parse(d) }); const [code, body] = replies.shift(); res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body)); }); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const m = new Mailer('re_test'); m.resend = new Resend('re_test', { baseUrl: 'http://127.0.0.1:' + s.address().port });
+  replies = [[500, { name: 'application_error', statusCode: 500, message: 'x' }], [200, { id: 'x1' }]];
+  assert.equal(await m.send('reset', { id: 'u-1', email: 'c@example.com' }, 'TOKEN'), true);
+  assert.equal(seen.length, 2); assert.equal(seen[0].key, seen[1].key);
+  assert.match(seen[0].body.text, /^[^]*https:\/\/live\.milpitasxctf\.com\/director\.html#reset=TOKEN/);
+  replies = [[403, { name: 'validation_error', statusCode: 403, message: 'The domain is not verified' }]];
+  assert.equal(await m.send('confirm', { id: 'u-1', email: 'c@example.com' }, 'T'), false);
+  assert.equal(seen.length, 3); s.close();
 });

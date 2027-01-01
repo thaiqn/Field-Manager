@@ -11,6 +11,7 @@
     "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "resend": "^6.51.3",
     "ws": "^8.23.4"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 // auth.js: the signed-in meet director, if any. The sign-in itself is a cookie only the server can read.
 import { api } from './api.js';
 
-let me = { user: null, owned: [], demo: null, approval: false };
+let me = { user: null, owned: [], demo: null, approval: false, mail: false };
 const listeners = new Set();
 const adopt = next => { me = next; listeners.forEach(fn => fn()); return me.user; };
 
@@ -12,6 +12,11 @@ export const auth = {
   setOwned(id, code) { me = { ...me, owned: me.owned.filter(m => m.id !== id).concat(code ? { id, code } : []) }; listeners.forEach(fn => fn()); },
   demoLogin: () => me.demo,
   needsApproval: () => me.approval, // new directors wait for a site admin
+  hasMail: () => me.mail,
+  sendConfirm: async () => adopt(await api('/account/send-confirm', {})),
+  confirm: async token => adopt(await api('/account/confirm', { token })),
+  forgot: email => api('/password/forgot', { email }),
+  resetPassword: async (token, password) => adopt(await api('/password/reset', { token, password })),
   waiting: () => me.waiting || 0, // for admins: how many directors are waiting
   changePassword: async (old, password) => adopt(await api('/account/password', { old, password })),
   subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

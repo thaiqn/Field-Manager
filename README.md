@@ -48,7 +48,8 @@ To put back meets from a file made with Download backup (only adds missing meets
 - "Show initials only" and "Hide name" erase names from storage. Only the meet's director or a site admin can use them.
 - Anyone who can open the site can create a director account. Once there is a site admin, new accounts must be approved on `/admin.html` before they can create meets. Directors can change only their own meets.
 - Site admins get `/admin.html`, where they can approve and ban directors, reset passwords, hide names, hand over or delete meets, download a backup and read the log. Only `server/make-admin.js` makes one.
-- Passwords are reset on `/admin.html` or with the command above. The app sends no email.
+- Passwords are reset on `/admin.html` or with the command above. With email set up, directors can also use "Forgot password?".
+- Email goes through Resend (`server/mail.js`) and only confirms new directors' addresses and resets passwords. It is off until the key is set: `fly secrets set RESEND_API_KEY=...` (sending access only, limited to the sending domain). Keep open and click tracking off in Resend, as the privacy page promises no tracking. The sender and link addresses are in `fly.toml`.
 - A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.
 
 ## Code

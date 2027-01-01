@@ -176,3 +176,5 @@
 .ad-say .dlg-err:empty { display: none; }
 .ad-temp { display: grid; gap: 14px; } .ad-temp p, .ad-temp h2 { margin: 0; }
 @media print { .qr-page { padding: 0; } }
+.dir-note-top { margin-bottom: 0; font-weight: 600; }
+.dir-card > .dir-h + div { margin-top: 12px; }

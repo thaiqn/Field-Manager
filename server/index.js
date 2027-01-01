@@ -8,6 +8,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { applyOp, blankMeet, summarize, OpError, OWNER_OPS } from '../shared/ops.js';
 import { Storage } from './storage.js';
 import { newMeetCode } from './codes.js';
+import { Mailer } from './mail.js';
 import { Accounts, publicUser } from './accounts.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
@@ -24,7 +25,7 @@ function limiter(max, windowMs, message) {
   };
 }
 
-export async function createServer({ dataDir, demo = false }) {
+export async function createServer({ dataDir, demo = false, mailer = new Mailer() }) {
   const storage = new Storage(dataDir);
   const accounts = new Accounts(storage);
   const meets = storage.loadMeets();
@@ -63,6 +64,9 @@ export async function createServer({ dataDir, demo = false }) {
   const signInTries = limiter(20, 10 * 60e3, 'Too many tries. Wait 10 minutes.');
   const signUps = limiter(10, 60 * 60e3, 'Too many new accounts from this network. Try again in an hour.');
 
+  const mailsFrom = limiter(10, 60 * 60e3, 'Too many emails asked for. Try again in an hour.');
+  const mailsTo = limiter(3, 60 * 60e3, 'We already sent a few emails to that address. Check your spam folder, or try again in an hour.');
+
   const user = req => accounts.sessionUser(req.get('cookie'));
   const needUser = req => user(req) || (() => { throw new OpError('Sign in first.', 401); })();
   const find = id => meets.get(id) || (() => { throw new OpError('That meet no longer exists', 404); })();
@@ -74,8 +78,9 @@ export async function createServer({ dataDir, demo = false }) {
     user: publicUser(u) || null,
     owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
     demo: demo ? DEMO_LOGIN : null,
+    mail: mailer.on, // confirmation emails and "Forgot password?" are on
     approval: accounts.needsApproval(), // new directors wait for a site admin
-    ...(u && u.admin && { waiting: accounts.storage.users().filter(x => x.pending && !x.banned).length }),
+    ...(u && u.admin && { waiting: accounts.storage.users().filter(x => x.pending && !x.unverified && !x.banned).length }),
   });
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
@@ -83,10 +88,41 @@ export async function createServer({ dataDir, demo = false }) {
   // ── Accounts ──
   app.get('/api/me', (req, res) => res.json(me(user(req))));
   const signedIn = (res, u) => res.set('Set-Cookie', accounts.cookie(accounts.session(u))).json(me(u));
+  const sendLink = (kind, u) => mailer.send(kind, u, accounts.linkToken(kind, u, kind === 'reset' ? 60 * 60e3 : 3 * 864e5)).catch(e => { console.error(e); return false; });
+  const needMail = () => { if (!mailer.on) throw new OpError('Email isn’t set up on this site. Ask the person who runs it.', 404); };
+  app.post('/api/account/send-confirm', async (req, res) => {
+    needMail();
+    const u = needUser(req);
+    if (!u.unverified) return res.json(me(u));
+    mailsFrom.check(ip(req)); mailsTo.check(u.email); mailsFrom.count(ip(req)); mailsTo.count(u.email);
+    if (!(await sendLink('confirm', u))) throw new OpError('The email could not be sent. Try again in a few minutes.', 502);
+    res.json(me(u));
+  });
+  app.post('/api/account/confirm', (req, res) => {
+    signInTries.check(ip(req)); signInTries.count(ip(req));
+    accounts.confirmEmail((req.body || {}).token);
+    res.json(me(user(req)));
+  });
+  // Answers the same, just as fast, whether or not the address has an account.
+  app.post('/api/password/forgot', (req, res) => {
+    needMail();
+    mailsFrom.check(ip(req)); mailsFrom.count(ip(req));
+    const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new OpError('Enter a valid email address.');
+    const u = accounts.storage.users().find(x => x.email === email);
+    mailsTo.check(email); mailsTo.count(email);
+    if (u && !u.banned) setImmediate(() => sendLink('reset', u));
+    res.json({ ok: true });
+  });
+  app.post('/api/password/reset', async (req, res) => {
+    signInTries.check(ip(req)); signInTries.count(ip(req));
+    signedIn(res, await accounts.resetByLink((req.body || {}).token, (req.body || {}).password));
+  });
   app.post('/api/signup', async (req, res) => {
     signUps.check(ip(req));
-    const u = await accounts.signUp(req.body || {});
+    const u = await accounts.signUp(req.body || {}, undefined, { unverified: mailer.on });
     signUps.count(ip(req));
+    if (mailer.on) { mailsTo.count(u.email); sendLink('confirm', u); } // not waited for: a mail problem never blocks signing up
     signedIn(res, u);
   });
   app.post('/api/signin', async (req, res) => {
@@ -126,7 +162,7 @@ export async function createServer({ dataDir, demo = false }) {
     return {
       users: accounts.storage.users().map(u => ({
         id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, createdAt: u.createdAt,
-        admin: !!u.admin, banned: u.banned || null, pending: !!u.pending, meets: recs.filter(r => r.ownerId === u.id).length,
+        admin: !!u.admin, banned: u.banned || null, pending: !!u.pending, unverified: !!u.unverified, meets: recs.filter(r => r.ownerId === u.id).length,
       })).sort((a, b) => b.createdAt - a.createdAt),
       meets: recs.map(r => ({
         id: r.state.meet.id, name: r.state.meet.name, venue: r.state.meet.venue, date: r.state.meet.date, ownerId: r.ownerId, createdAt: r.createdAt,
@@ -161,7 +197,7 @@ export async function createServer({ dataDir, demo = false }) {
     const admin = needAdmin(req), { user: id, meet } = req.body || {};
     const rec = find(meet), to = accounts.byId(id);
     if (to.banned) throw new OpError('That director is banned. Unban them first.');
-    if (to.pending) throw new OpError('Approve that director first.');
+    if (to.pending || to.unverified) throw new OpError('Approve that director first.');
     if (to.id === rec.ownerId) throw new OpError('That director already has this meet.');
     commit({ ...rec, ownerId: to.id });
     log(admin, 'give-meet', { user: id, meet: rec.state.meet });
@@ -194,6 +230,7 @@ export async function createServer({ dataDir, demo = false }) {
 
   app.post('/api/meets', (req, res) => {
     const u = needUser(req), b = req.body || {};
+    if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403);
     if (u.pending) throw new OpError('Your account is waiting for the site admin to approve it. You can create meets after that.', 403);
     if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
     if (!Array.isArray(b.events) || b.events.length > 60) throw new OpError('Pick at least one field event.');

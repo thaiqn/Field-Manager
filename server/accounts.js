@@ -31,7 +31,7 @@ function profile(p) {
   for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
   return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }) };
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }), ...(u.unverified && { unverified: true }) };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -54,7 +54,7 @@ export class Accounts {
     return `fel_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? SESSION_DAYS * 86400 : 0}` + (process.env.FLY_APP_NAME ? '; Secure' : '');
   }
 
-  async signUp(p, id = 'u-' + crypto.randomBytes(8).toString('hex')) {
+  async signUp(p, id = 'u-' + crypto.randomBytes(8).toString('hex'), { unverified = false } = {}) {
     const name = clean(p.name, 80), email = clean(p.email, 200).toLowerCase();
     if (!name) throw new OpError('Enter your name.');
     const where = profile(p);
@@ -65,7 +65,7 @@ export class Accounts {
     if (taken()) throw new OpError(exists, 409);
     const secret = await hashPassword(p.password);
     if (taken()) throw new OpError(exists, 409); // someone signed up with it while we were hashing
-    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), ...(this.needsApproval() && { pending: true }) };
+    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), ...(this.needsApproval() && { pending: true }), ...(unverified && { unverified: true }) };
     this.storage.saveUsers([...this.storage.users(), u]);
     return u;
   }
@@ -80,7 +80,27 @@ export class Accounts {
   needsApproval() { return this.storage.users().some(u => u.admin); }
   byId(id) { return this.storage.users().find(u => u.id === id) || (() => { throw new OpError('That account no longer exists.', 404); })(); }
   patch(id, change) { this.storage.saveUsers(this.storage.users().map(u => (u.id === id ? { ...u, ...change } : u))); return this.byId(id); }
-  approve(id) { this.byId(id); this.patch(id, { pending: undefined }); }
+  // Also lets in someone whose confirmation email never arrived: the admin is vouching for them.
+  approve(id) { this.byId(id); this.patch(id, { pending: undefined, unverified: undefined }); }
+
+  // Links sent by email. The signature covers what the link is allowed to change, so nothing needs to be stored:
+  // a reset link stops working once the password has changed.
+  linkToken(kind, u, ms) { const body = u.id + '.' + (Date.now() + ms); return body + '.' + this.linkSign(kind, body, u); }
+  linkSign(kind, body, u) { return this.sign(`${kind}:${body}:${u.email}:${kind === 'reset' ? u.hash : ''}`); }
+  linkUser(kind, token) {
+    const [id, exp, sig] = String(token ?? '').split('.'), u = this.storage.users().find(x => x.id === id);
+    if (!u || u.banned || !(Number(exp) > Date.now()) || !same(sig, this.linkSign(kind, id + '.' + exp, u))) {
+      throw new OpError(kind === 'reset' ? 'This link has expired or was already used. Ask for a new one.' : 'This link has expired. Sign in and send a new one.', 410);
+    }
+    return u;
+  }
+  confirmEmail(token) { const u = this.linkUser('confirm', token); return u.unverified ? this.patch(u.id, { unverified: undefined }) : u; }
+  // Using the link also proves the address is theirs.
+  async resetByLink(token, next) {
+    checkPassword(next);
+    const secret = await hashPassword(next), u = this.linkUser('reset', token); // checked last, so one link can't be used twice at once
+    return this.patch(u.id, { ...secret, unverified: undefined });
+  }
   async changePassword(id, next) {
     checkPassword(next);
     const secret = await hashPassword(next);

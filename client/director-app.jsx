@@ -49,7 +49,7 @@ function Field({ id, label, type = 'text', value, onChange, autoComplete, hint, 
   );
 }
 
-function SignIn() {
+function SignIn({ onForgot }) {
   const [mode, setMode] = React.useState('signin');
   const [form, setForm] = React.useState(EMPTY);
   const [email, setEmail] = React.useState('');
@@ -64,8 +64,9 @@ function SignIn() {
     try {
       if (mode === 'signin') await auth.signIn(email, pw);
       else await auth.signUp({ ...form, email, password: pw });
-      const next = takeAfterLogin();
-      if (next) location.href = next;
+      const next = takeAfterLogin(), u = auth.currentUser();
+      if (next && !(u && (u.pending || u.unverified))) location.href = next;
+      else window.scrollTo(0, 0);
     } catch (x) { setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
   };
   const tab = (id, label) => (
@@ -89,6 +90,7 @@ function SignIn() {
         <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>
           {busy ? 'One moment…' : mode === 'signin' ? 'Sign in →' : 'Create account →'}
         </button>
+        {mode === 'signin' && auth.hasMail() && <div><button type="button" className="link-btn" onClick={() => onForgot(email)}>Forgot password?</button></div>}
       </form>
       {demo && (
         <div className="dir-demo">
@@ -96,8 +98,78 @@ function SignIn() {
           <button type="button" className="link-btn" onClick={() => { setMode('signin'); setEmail(demo.email); setPw(demo.password); setErr(''); }}>Use the demo account</button>
         </div>
       )}
-      <p className="dir-note">Your account works on any device. Forgot your password? Ask the person who runs this site to reset it.</p>
+      <p className="dir-note">Your account works on any device.{!auth.hasMail() && ' Forgot your password? Ask the person who runs this site to reset it.'}</p>
     </section>
+  );
+}
+
+// A link from one of our emails: #confirm=… or #reset=…. It is taken out of the address right away.
+const link = (() => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  for (const kind of ['confirm', 'reset']) if (h.get(kind)) { history.replaceState(null, '', location.pathname); return { kind, token: h.get(kind) }; }
+  return null;
+})();
+
+function Forgot({ start, onBack }) {
+  const [email, setEmail] = React.useState(start);
+  const [sent, setSent] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  const submit = async e => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { await auth.forgot(email); setSent(true); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="dir-card" aria-labelledby="dir-forgot">
+      <h2 className="dir-h" id="dir-forgot">{sent ? 'Check your email' : 'Reset your password'}</h2>
+      {sent ? <p className="dir-text" role="status">If an account uses {email}, we sent it a link to choose a new password. It works for 1 hour. If nothing arrives in a few minutes, check your spam folder, or ask the person who runs this site to reset it.</p> : (
+        <form className="dir-form" onSubmit={submit} noValidate>
+          <Field id="fp-email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" hint="We’ll send a link to choose a new password." />
+          <p className="dlg-err" role="alert">{err}</p>
+          <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>{busy ? 'One moment…' : 'Send link →'}</button>
+        </form>
+      )}
+      <div><button type="button" className="link-btn" onClick={onBack}>Back to sign in</button></div>
+    </section>
+  );
+}
+
+function NewPassword({ token, onDone, onForgot }) {
+  const [pw, setPw] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState(null);
+  const submit = async e => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { await auth.resetPassword(token, pw); onDone(); } catch (x) { setErr(x); setBusy(false); }
+  };
+  return (
+    <section className="dir-card" aria-labelledby="dir-newpw">
+      <h2 className="dir-h" id="dir-newpw">Choose a new password</h2>
+      <form className="dir-form" onSubmit={submit} noValidate>
+        <Field id="np-pw" label="New password" type="password" value={pw} onChange={setPw} autoComplete="new-password" hint="At least 8 characters. You’ll be signed out everywhere else." />
+        <p className="dlg-err" role="alert">{err && err.message}</p>
+        {err && err.status === 410 ? <button type="button" className="btn btn-primary dir-submit" onClick={onForgot}>Send a new link</button>
+          : <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>{busy ? 'One moment…' : 'Save and sign in →'}</button>}
+      </form>
+    </section>
+  );
+}
+
+function ConfirmEmail({ user }) {
+  const [msg, setMsg] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const again = async () => {
+    setBusy(true); setMsg('');
+    try { await auth.sendConfirm(); setMsg('Sent. Check your inbox and spam folder.'); } catch (x) { setMsg(x.message); }
+    setBusy(false);
+  };
+  return (
+    <React.Fragment>
+      <p className="dir-text"><strong>Confirm your email to create meets.</strong> We sent a link to {user.email}. If that address is wrong, delete this account below and sign up again.</p>
+      <div><button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={again}>Send it again</button></div>
+      <p className="dir-status" role="status">{msg}</p>
+    </React.Fragment>
   );
 }
 
@@ -113,10 +185,10 @@ function Meets({ user }) {
     <section className="dir-card" aria-labelledby="dir-meets-title">
       <div className="dir-card-head">
         <h2 className="dir-h" id="dir-meets-title">Your meets</h2>
-        {!user.pending && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
+        {!user.pending && !user.unverified && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
       </div>
-      {user.pending && <p className="dir-text"><strong>Your account is waiting for approval.</strong> You can create meets once the person who runs this site approves it. This page updates when you reload it.</p>}
-      {!mine.length && !user.pending && <p className="dir-empty">No meets yet. Create one to get started.</p>}
+      {user.unverified ? <ConfirmEmail user={user} /> : user.pending && <p className="dir-text"><strong>Your account is waiting for approval.</strong> You can create meets once the person who runs this site approves it. This page updates when you reload it.</p>}
+      {!mine.length && !user.pending && !user.unverified && <p className="dir-empty">No meets yet. Create one to get started.</p>}
       <ul className="dir-meets">
         {mine.map(ms => {
           const m = ms.meet, st = meetStatus(ms);
@@ -298,6 +370,14 @@ function Profile({ user }) {
 
 function DirectorApp() {
   const user = useDirector();
+  const [view, setView] = React.useState(link && link.kind === 'reset' ? 'reset' : ''); // '', 'forgot' or 'reset'
+  const [email, setEmail] = React.useState('');
+  const [note, setNote] = React.useState('');
+  React.useEffect(() => {
+    if (!link || link.kind !== 'confirm') return;
+    auth.confirm(link.token).then(u => setNote('Your email is confirmed.' + (u ? '' : ' Sign in to continue.')), x => setNote(x.message));
+  }, []);
+  const forgot = e => { setEmail(e || ''); setView('forgot'); };
   return (
     <div data-screen-label="Meet directors">
       <header className="app-top">
@@ -317,7 +397,7 @@ function DirectorApp() {
           </div>
         </div>
       </header>
-      <main className="app-shell">{user ? <React.Fragment>{user.admin && (
+      <main className="app-shell">{note && <p className="dir-card dir-note-top" role="status">{note}</p>}{view === 'reset' ? <NewPassword token={link.token} onDone={() => { setView(''); setNote('Your password was changed.'); }} onForgot={() => forgot('')} /> : view === 'forgot' ? <Forgot start={email} onBack={() => setView('')} /> : user ? <React.Fragment>{user.admin && (
         <section className="dir-card" aria-labelledby="dir-admin-title">
           <div className="dir-card-head">
             <h2 className="dir-h" id="dir-admin-title">Site admin</h2>
@@ -325,7 +405,7 @@ function DirectorApp() {
           </div>
           {auth.waiting() > 0 && <p className="dir-text"><strong>{auth.waiting() === 1 ? '1 director is' : auth.waiting() + ' directors are'} waiting for your approval.</strong></p>}
         </section>
-      )}<Meets user={user} />{!user.pending && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn />}<SiteFooter /></main>
+      )}<Meets user={user} />{!user.pending && !user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
     </div>
   );
 }

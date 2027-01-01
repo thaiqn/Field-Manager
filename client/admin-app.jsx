@@ -9,7 +9,7 @@ const day = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 
 const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
 const has = (q, ...parts) => q.toLowerCase().split(/\s+/).every(w => parts.join(' ').toLowerCase().includes(w));
 
-const waits = u => (u.pending && !u.banned ? 1 : 0);
+const waits = u => ((u.pending || u.unverified) && !u.banned ? 1 : 0);
 
 function Panel() {
   const [data, setData] = React.useState(null); // { users, meets }
@@ -49,7 +49,7 @@ function Panel() {
   const reload = () => api('/admin').then(setData, x => setErr(x.message));
   if (!data) return <div className="empty-note" role="status">{err || 'Loading…'}</div>;
   const owner = Object.fromEntries(data.users.map(u => [u.id, u]));
-  const users = data.users.filter(u => has(q, u.name, u.email, u.school, u.city, u.state, u.banned ? 'banned' : u.pending ? 'waiting' : '')).sort((a, b) => waits(b) - waits(a));
+  const users = data.users.filter(u => has(q, u.name, u.email, u.school, u.city, u.state, u.banned ? 'banned' : u.unverified ? 'not confirmed' : u.pending ? 'waiting' : '')).sort((a, b) => waits(b) - waits(a));
   const meets = data.meets.filter(m => { const u = owner[m.ownerId]; return has(q, m.name, m.venue, m.date, u ? u.name + ' ' + u.email + ' ' + u.school : ''); });
   return (
     <React.Fragment>
@@ -74,12 +74,12 @@ function Panel() {
           {users.map(u => (
             <li key={u.id} className="dir-meet">
               <div className="dir-meet-id">
-                <div className="dir-meet-name">{u.name}{u.admin && <span className="dir-final">Admin</span>}{u.banned ? <span className="ad-banned">Banned {day(u.banned)}</span> : u.pending && <span className="ad-wait">Waiting for approval</span>}</div>
+                <div className="dir-meet-name">{u.name}{u.admin && <span className="dir-final">Admin</span>}{u.banned ? <span className="ad-banned">Banned {day(u.banned)}</span> : waits(u) > 0 && <span className="ad-wait">{u.unverified ? 'Email not confirmed' : 'Waiting for approval'}</span>}</div>
                 <div className="dir-meet-meta">{u.email}</div>
                 <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), plural(u.meets, 'meet'), 'joined ' + day(u.createdAt)].filter(Boolean).join(' · ')}</div>
               </div>
               <div className="dir-meet-actions">
-                {waits(u) > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/approve', { user: u.id }, u.name + ' can now create meets.')}>Approve<span className="sr-only"> {u.name}</span></button>}
+                {waits(u) > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/approve', { user: u.id }, u.name + ' can now create meets.')}>{u.unverified ? 'Approve anyway' : 'Approve'}<span className="sr-only"> {u.name}</span></button>}
                 {!u.admin && !u.banned && <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to replace the password of ' + u.name} onConfirm={() => reset(u)}>Reset password<span className="sr-only"> of {u.name}</span></ConfirmButton>}
                 {u.admin ? null : u.banned
                   ? <button type="button" className="btn btn-outline btn-sm" disabled={busy} aria-label={'Unban ' + u.name} onClick={() => run('/ban', { user: u.id, on: false }, u.name + ' can sign in again.')}>Unban</button>
@@ -108,7 +108,7 @@ function Panel() {
                 <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to delete ' + m.name + ' for good'} onConfirm={() => run('/delete-meet', { meet: m.id }, m.name + ' was deleted.')}>Delete<span className="sr-only"> {m.name}</span></ConfirmButton>
               </div>
               {open === 'names:' + m.id && <Names meet={m} onChange={reload} />}
-              {open === 'give:' + m.id && <Give meet={m} users={data.users.filter(u => !u.banned && !u.pending && u.id !== m.ownerId)} busy={busy} onGive={u => run('/give-meet', { meet: m.id, user: u.id }, m.name + ' now belongs to ' + u.name + '. The officials code is the same. They can press New code in Setup to change it.')} />}
+              {open === 'give:' + m.id && <Give meet={m} users={data.users.filter(u => !u.banned && !waits(u) && u.id !== m.ownerId)} busy={busy} onGive={u => run('/give-meet', { meet: m.id, user: u.id }, m.name + ' now belongs to ' + u.name + '. The officials code is the same. They can press New code in Setup to change it.')} />}
             </li>
           ))}
         </ul>
