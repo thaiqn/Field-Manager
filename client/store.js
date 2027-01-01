@@ -2,7 +2,7 @@
 // Changes show at once, are kept on this device until the server confirms them, and resend after a dropout.
 import { api, ls } from './api.js';
 import { auth } from './auth.js';
-import { applyOp, hasFinalsMarks } from '../shared/ops.js';
+import { applyOp, hasFinalsMarks, PLACE_FIELDS } from '../shared/ops.js';
 
 const KEYS = 'fel-meet-keys';  // { [meetId]: { code, token } } for meets unlocked with a code
 const LAST = 'fel-last-meet', OP = 'fel-op-';
@@ -160,6 +160,8 @@ export const store = {
   // ── Meets ──
   // Lists hold summaries ({ meet, events: [{ id, name, status }], teams }), not full results.
   listMeets: () => list,
+  loadList,
+  sharedList: id => api('/lists/' + encodeURIComponent(id)), // { school, meets: [ids] }
   openMeet(id) { ls.set(LAST, id); },
   setActive: id => setActive(id).catch(e => { notice = e.message; emit(); return false; }),
   canScore,
@@ -219,10 +221,11 @@ export const store = {
 
   // ── Setup ──
   findFlight: (eid, fid) => { const ev = state.events.find(e => e.id === eid); return ev && ev.flights.find(f => f.id === fid); },
-  updateMeet({ name, venue, date }) {
-    const old = state.meet;
-    if (name === old.name && venue === old.venue && date === old.date) return true;
-    return send('updateMeet', { name, venue, date, dateISO: isoOf(date, old) });
+  updateMeet(next) {
+    const old = state.meet, { name, venue, date } = next;
+    const where = Object.fromEntries(PLACE_FIELDS.filter(k => (next[k] || '') !== (old[k] || '')).map(k => [k, next[k] || '']));
+    if (name === old.name && venue === old.venue && date === old.date && !Object.keys(where).length) return true;
+    return send('updateMeet', { name, venue, date, dateISO: isoOf(date, old), ...where });
   },
   setTeamColor: (team, hex) => send('setTeamColor', { team, hex }),
   addEvent: (name, kind, format) => send('addEvent', { id: 'e-' + uid(), flightId: 'f-' + uid(), name, kind, format }),
@@ -231,6 +234,8 @@ export const store = {
   setVertFormat: (eid, format) => send('setVertFormat', { eid, format }),
   setFinalsSize: (eid, size) => send('setFinalsSize', { eid, size }),
   hasFinalsMarks: eid => { const ev = state.events.find(e => e.id === eid); return !!ev && hasFinalsMarks(ev); },
+  useInitials: () => send('useInitials', {}),
+  hideAthlete: (eid, fid, athleteId) => send('hideAthlete', { eid, fid, athleteId }),
   addAthlete: (eid, fid, a) => send('addAthlete', { eid, fid, id: 'a-' + uid(), ...a }),
   removeAthlete: (eid, fid, athleteId) => send('removeAthlete', { eid, fid, athleteId }),
 };

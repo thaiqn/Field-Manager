@@ -5,9 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createServer } from '../server/index.js';
+import { shortName } from '../shared/ops.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
 let n = 0;
+// Everything saved on disk, as one string.
+const allData = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => fs.readFileSync(path.join(f.parentPath, f.name), 'utf8')).join('\n');
 async function start(dataDir = dir(), opts = {}) {
   const s = await createServer({ dataDir, ...opts });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
@@ -69,7 +72,7 @@ test('only this meet’s officials and director can change it; only the director
   assert.equal((await a.call('/meets', MEET)).status, 401);
   assert.equal((await a.call(`/meets/${m.id}/delete`, {}, m.director)).status, 200);
   assert.equal((await a.call('/meets/' + m.id)).status, 404);
-  assert.match(fs.readFileSync(path.join(a.dataDir, 'deleted', m.id + '.json'), 'utf8'), /Shot Athlete/);
+  assert.ok(!allData(a.dataDir).includes('Shot Athlete'));
   await a.stop();
 });
 
@@ -154,4 +157,76 @@ test('a damaged meet file, or Fly without its volume, stops startup', async () =
   const onRoot = path.join('/', 'fel-test-' + process.pid);
   try { await assert.rejects(createServer({ dataDir: onRoot }), /not on a Fly volume/); }
   finally { delete process.env.FLY_APP_NAME; fs.rmSync(onRoot, { recursive: true, force: true }); }
+});
+
+test('short names keep only a first initial and the last name', () => {
+  for (const [full, short] of [['Anna Lee', 'A. Lee'], ['anna  marie lee', 'A. lee'], ['Lee, Anna', 'A. Lee'], ['Mary De La Cruz', 'M. De La Cruz'], ['Jean-Luc Picard', 'J. Picard'],
+    ['Sam Hill Jr.', 'S. Hill Jr.'], ['Ana García-López', 'A. García-López'], ['Cher', 'C.'], ['A. Lee', 'A. Lee'], ['Élodie Roy', 'É. Roy']]) assert.equal(shortName(full), short);
+});
+
+test('initials and hidden names: director only, full names leave the stored data, marks stay', async () => {
+  const a = await start(), m = await withMeet(a);
+  await a.op(m.id, 'recordMark', m.mark(12.34), m.official);
+  for (const [op, args] of [['useInitials', {}], ['hideAthlete', { ...m.shot, athleteId: 'a-shot1' }]]) assert.equal((await a.op(m.id, op, args, m.official)).status, 403);
+  await a.op(m.id, 'addAthlete', { ...m.shot, id: 'a-shot2', name: 'Secret Person', team: 'MHS', bib: 'LEAGUE-778812', seedM: 11 }, m.official);
+  await a.op(m.id, 'hideAthlete', { ...m.shot, athleteId: 'a-shot2' }, m.director);
+  assert.ok(!/Secret|778812/.test(allData(a.dataDir)));
+  await a.op(m.id, 'useInitials', {}, m.director);
+  await a.op(m.id, 'addAthlete', { ...m.shot, id: 'a-shot3', name: 'Later Arrival', team: 'MHS', bib: '', seedM: 11 }, m.official);
+  const f = (await a.call('/meets/' + m.id)).body.events[0].flights[0];
+  assert.deepEqual(f.athletes.map(x => x.name), ['S. Athlete', 'Athlete hidden', 'L. Arrival']);
+  assert.equal(f.marks['a-shot1'][0].v, 12.34);
+  assert.ok(!/Shot Athlete|High Athlete|Later/.test(allData(a.dataDir)));
+  await a.stop();
+});
+
+test('location and league fields: saved, checked, and kept when an older page leaves them out', async () => {
+  const a = await start(), m = await withMeet(a), base = { name: 'Home Meet', venue: 'Track', date: '', dateISO: null };
+  assert.equal((await a.op(m.id, 'updateMeet', { ...base, state: 'CA', section: 'CIF Central Coast', league: 'SCVAL', city: 'Milpitas' }, m.official)).status, 200);
+  await a.op(m.id, 'updateMeet', { ...base, name: 'Renamed' }, m.official);
+  const meet = (await a.call('/meets')).body[0].meet;
+  assert.deepEqual([meet.name, meet.state, meet.league], ['Renamed', 'CA', 'SCVAL']);
+  assert.equal((await a.op(m.id, 'updateMeet', { ...base, state: 'ZZ' }, m.official)).status, 400);
+  const made = (await a.call('/meets', { ...MEET, state: 'CA', division: 'Division 1', initials: true }, m.director)).body;
+  const got = (await a.call('/meets/' + made.id)).body.meet;
+  assert.deepEqual([got.state, got.division, got.initials], ['CA', 'Division 1', true]);
+  await a.stop();
+});
+
+test('a shared list shows one director’s meets and school, and stops when they say so', async () => {
+  const a = await start(), m = await withMeet(a), other = await a.signUp('other@example.com');
+  await a.call('/meets', MEET, other);
+  assert.equal((await a.call('/my-list', { on: true })).status, 401);
+  const { listId } = (await a.call('/my-list', { on: true }, m.director)).body.user;
+  assert.deepEqual((await a.call('/lists/' + listId)).body, { school: 'Test High', meets: [m.id] });
+  await a.call('/my-list', { on: false }, m.director);
+  for (const id of [listId, 'null', 'undefined']) assert.equal((await a.call('/lists/' + id)).status, 404);
+  await a.stop();
+});
+
+test('deleting an account needs the password, erases the person, and keeps or deletes their meets', async () => {
+  for (const meets of ['keep', 'delete']) {
+    const a = await start(), m = await withMeet(a);
+    assert.equal((await a.call('/account/delete', { password: 'wrong', meets }, m.director)).status, 403);
+    assert.equal((await a.call('/account/delete', { password: 'long-enough' }, m.director)).status, 400);
+    assert.equal((await a.call('/account/delete', { password: 'long-enough', meets }, m.director)).status, 200);
+    assert.ok(!/coach@example|Test Coach/.test(allData(a.dataDir)));
+    assert.equal((await a.call('/me', undefined, m.director)).body.user, null);
+    assert.equal((await a.call('/meets/' + m.id)).status, meets === 'keep' ? 200 : 404);
+    assert.equal((await a.op(m.id, 'recordMark', m.mark(9), m.official)).status, meets === 'keep' ? 200 : 404);
+    assert.equal((await a.call(`/meets/${m.id}/delete`, {}, m.director)).status, meets === 'keep' ? 403 : 404);
+    await a.stop();
+  }
+});
+
+test('pages may load only from this site, and results stay out of search engines', async () => {
+  const a = await start();
+  for (const f of fs.readdirSync('public').filter(x => x.endsWith('.html'))) {
+    const html = fs.readFileSync('public/' + f, 'utf8');
+    assert.ok(!/(src|href)="(https?:)?\/\/(?!milpitasxctf\.com)/.test(html), f);
+    assert.match((await fetch(a.url + '/' + f)).headers.get('content-security-policy'), /^default-src 'self';/);
+  }
+  assert.equal((await fetch(a.url + '/live.html')).headers.get('x-robots-tag'), 'noindex');
+  assert.equal((await fetch(a.url + '/privacy.html')).headers.get('x-robots-tag'), null);
+  await a.stop();
 });

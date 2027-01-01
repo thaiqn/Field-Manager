@@ -15,5 +15,7 @@ export const auth = {
   signUp: async p => adopt(await api('/signup', p)),
   signIn: async (email, password) => adopt(await api('/signin', { email, password })),
   signOut: async () => adopt(await api('/signout', {})),
+  shareList: async on => adopt(await api('/my-list', { on })),
+  deleteAccount: async (password, meets) => adopt(await api('/account/delete', { password, meets })),
   updateProfile: async p => adopt(await api('/profile', p)),
 };

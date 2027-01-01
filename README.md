@@ -21,7 +21,7 @@ Run exactly one Machine: two would each hold different results. The server refus
 
 ## Saved data (on the volume, `/app/data`)
 
-- `meets/`: one file per meet. `deleted/`: deleted meets, kept so a mistake can be undone by hand
+- `meets/`: one file per meet. Deleting a meet erases its file; Fly's daily volume snapshots keep it for 14 days
 - `users.json`: director accounts, with scrambled (scrypt) passwords. `secret`: the sign-in key
 - These files hold emails and meet codes, so never post a backup publicly.
 
@@ -29,9 +29,13 @@ Useful commands:
 
     fly ssh console -C "tar czf /tmp/backup.tgz -C /app data" && fly ssh sftp get /tmp/backup.tgz
     fly ssh console -C "node server/reset-password.js someone@example.com"
+    fly ssh console -C "node server/give-meet.js m-123 someone@example.com" && fly apps restart field-manager-nocyna
 
 ## Good to know
 
+- `public/privacy.html` must match how the app works. Update it if storage, backups (`snapshot_retention` in `fly.toml`) or outside services change.
+- Pages load only from this site (see the Content-Security-Policy in `server/index.js`). Fonts are in `public/fonts/`.
+- "Show initials only" and "Hide name" erase names from storage. Only the meet's director can use them.
 - Anyone who can open the site can create a director account. Directors can change only their own meets.
 - Passwords are reset only with the command above. The app sends no email.
 - A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.

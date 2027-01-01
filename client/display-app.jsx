@@ -367,6 +367,7 @@ function DisplayApp() {
         <DirectorLink className="dsp-ctl" />
         <ThemeToggle />
         <button type="button" className="dsp-ctl" onClick={fullscreen}>Full screen</button>
+        <a className="dsp-ctl dsp-ctl-link" href="privacy.html">Privacy</a>
       </nav>
     </div>
   );

@@ -6,7 +6,7 @@ import { ls } from './api.js';
 import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
 import { US_STATES } from '../shared/us-states.js';
-import { useMeetState, useDirector, ThemeToggle } from './shared-ui.jsx';
+import { useMeetState, useDirector, ThemeToggle, SiteFooter } from './shared-ui.jsx';
 
 // Create a meet sends people here to sign in first; this says where to return.
 const AFTER_LOGIN = 'fel-after-login';
@@ -153,6 +153,84 @@ function Meets() {
   );
 }
 
+// A link that shows this director's meets and nobody else's.
+function ShareList({ user }) {
+  const [msg, setMsg] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const link = user.listId && location.origin + '/results.html#list=' + user.listId;
+  const set = async on => {
+    setBusy(true); setMsg('');
+    try { await auth.shareList(on); } catch (x) { setMsg(x.message); }
+    setBusy(false);
+  };
+  const copy = () => {
+    const fail = () => setMsg('Copying is blocked here. Select the link and copy it.');
+    try { navigator.clipboard.writeText(link).then(() => setMsg('Link copied.'), fail); } catch { fail(); }
+  };
+  return (
+    <section className="dir-card" aria-labelledby="dir-share-title">
+      <h2 className="dir-h" id="dir-share-title">Share your meets</h2>
+      <p className="dir-text">
+        {link ? 'Anyone with this link sees all of your meets, including ones you add later. It shows your school, not your name.'
+          : 'Make a link that lists only your meets, for your team page or families. It shows your school, not your name.'}
+      </p>
+      {link && <input className="dir-link" readOnly value={link} aria-label="Link to your meets" onFocus={e => e.target.select()} />}
+      <div className="dlg-actions">
+        {link ? (
+          <React.Fragment>
+            <button type="button" className="btn btn-primary btn-sm" onClick={copy}>Copy link</button>
+            <a className="btn btn-outline btn-sm" href={link}>Open</a>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => set(false)}>Stop sharing</button>
+          </React.Fragment>
+        ) : <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => set(true)}>Create link</button>}
+      </div>
+      <p className="dir-status" role="status">{msg}</p>
+    </section>
+  );
+}
+
+function DeleteAccount() {
+  useMeetState();
+  const count = S.listMeets().filter(ms => S.isOwner(ms.meet.id)).length;
+  const [open, setOpen] = React.useState(false);
+  const [meets, setMeets] = React.useState('');
+  const [pw, setPw] = React.useState('');
+  const [err, setErr] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const submit = async e => {
+    e.preventDefault();
+    const choice = count ? meets : 'keep';
+    if (!choice) { setErr('Choose what happens to your meets.'); return; }
+    if (!pw) { setErr('Enter your password.'); return; }
+    setBusy(true); setErr('');
+    try { await auth.deleteAccount(pw, choice); location.href = 'index.html'; } catch (x) { setErr(x.message); setBusy(false); }
+  };
+  const close = () => { setOpen(false); setPw(''); setMeets(''); setErr(''); };
+  return (
+    <section className="dir-card" aria-labelledby="dir-del-title">
+      <h2 className="dir-h" id="dir-del-title">Delete account</h2>
+      <p className="dir-text">Erases your name, email, password and profile. This can’t be undone.</p>
+      {!open ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>Delete my account…</button> : (
+        <form className="dir-form" onSubmit={submit} noValidate>
+          {count > 0 && (
+            <fieldset className="dir-choice">
+              <legend>What should happen to your {count === 1 ? 'meet' : count + ' meets'}?</legend>
+              <label><input type="radio" name="del-meets" checked={meets === 'keep'} onChange={() => setMeets('keep')} /><span><strong>Keep the results public</strong>Officials can still score with the code. Nobody will be able to delete the meets, hide names or switch to initials.</span></label>
+              <label><input type="radio" name="del-meets" checked={meets === 'delete'} onChange={() => setMeets('delete')} /><span><strong>Delete them too</strong>All events, athletes and results are erased for everyone.</span></label>
+            </fieldset>
+          )}
+          <Field id="del-pw" label="Your password" type="password" value={pw} onChange={setPw} autoComplete="current-password" />
+          <p className="dlg-err" role="alert">{err}</p>
+          <div className="dlg-actions">
+            <button type="submit" className="btn btn-danger" disabled={busy}>{busy ? 'One moment…' : 'Delete account for good'}</button>
+            <button type="button" className="btn btn-ghost" onClick={close}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function Profile({ user }) {
   const [editing, setEditing] = React.useState(false);
   const [name, setName] = React.useState(user.name);
@@ -221,7 +299,7 @@ function DirectorApp() {
           </div>
         </div>
       </header>
-      <main className="app-shell">{user ? <React.Fragment><Meets /><Profile key={user.id} user={user} /></React.Fragment> : <SignIn />}</main>
+      <main className="app-shell">{user ? <React.Fragment><Meets /><ShareList user={user} /><Profile key={user.id} user={user} /><DeleteAccount /></React.Fragment> : <SignIn />}<SiteFooter /></main>
     </div>
   );
 }

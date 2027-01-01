@@ -70,7 +70,7 @@ function eRecord({ evNum, ev, flightIdx, flightName, row, units }) {
   f[26] = g;                                   // athlete gender
   f[28] = clean(a.team, 4).toUpperCase();      // team code
   f[29] = clean(a.team, 25);                   // team name
-  f[32] = clean(a.bib, 5);                     // competitor #
+  f[32] = /^.{1,5}$/.test(a.bib) && a.bib !== '—' ? clean(a.bib, 5) : ''; // Hy-Tek allows 5 characters;                    // competitor #
   return f.slice(1).join(';');
 }
 

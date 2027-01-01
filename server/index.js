@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { applyOp, blankMeet, summarize, OpError } from '../shared/ops.js';
+import { applyOp, blankMeet, summarize, OpError, OWNER_OPS } from '../shared/ops.js';
 import { Storage } from './storage.js';
 import { Accounts, publicUser } from './accounts.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
@@ -42,7 +42,19 @@ export async function createServer({ dataDir, demo = false }) {
 
   const app = express();
   app.disable('x-powered-by');
-  app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' }); next(); });
+  app.use((req, res, next) => {
+    // Pages may load only from this site. Older Safari needs the live connection's address spelled out.
+    const host = /^[\w.-]+(:\d+)?$/.test(req.get('host') || '') ? ` ws://${req.get('host')} wss://${req.get('host')}` : '';
+    res.set({
+      'Content-Security-Policy': `default-src 'self'; connect-src 'self'${host}; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://milpitasxctf.com https://www.milpitasxctf.com`,
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    });
+    if (process.env.FLY_APP_NAME) res.set('Strict-Transport-Security', 'max-age=31536000');
+    // Keep athletes' results out of search engines. The home and privacy pages may be found.
+    if (!['/', '/index.html', '/privacy.html'].includes(req.path) && !/^\/(css|js|img|fonts)\//.test(req.path)) res.set('X-Robots-Tag', 'noindex');
+    next();
+  });
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     // Changes must be JSON, which another website cannot send with a director's sign-in.
@@ -89,9 +101,29 @@ export async function createServer({ dataDir, demo = false }) {
   app.post('/api/signout', (req, res) => res.set('Set-Cookie', accounts.cookie('')).json(me(null)));
   app.post('/api/profile', (req, res) => res.json(me(accounts.updateProfile(needUser(req).id, req.body || {}))));
 
+  app.post('/api/my-list', (req, res) => res.json(me(accounts.shareList(needUser(req).id, (req.body || {}).on === true))));
+  app.post('/api/account/delete', async (req, res) => {
+    const u = needUser(req), b = req.body || {};
+    signInTries.check(ip(req)); signInTries.count(ip(req));
+    await accounts.checkPassword(u, b.password);
+    if (b.meets !== 'keep' && b.meets !== 'delete') throw new OpError('Choose what happens to your meets.');
+    for (const [id, rec] of [...meets]) {
+      if (rec.ownerId !== u.id) continue;
+      if (b.meets === 'delete') eraseMeet(id); else commit({ ...rec, ownerId: null });
+    }
+    accounts.deleteUser(u.id);
+    res.set('Set-Cookie', accounts.cookie('')).json(me(null));
+  });
+
   // ── Meets: reading is open to everyone and never includes a code ──
   app.get('/api/meets', (req, res) => {
     res.json([...meets.values()].sort((a, b) => a.createdAt - b.createdAt).map(r => summarize(r.state)));
+  });
+  // A list a director chose to share. Shows their school, never their own name.
+  app.get('/api/lists/:id', (req, res) => {
+    const u = accounts.listOwner(req.params.id);
+    if (!u) throw new OpError('This list is no longer shared.', 404);
+    res.json({ school: u.school, meets: [...meets.values()].filter(r => r.ownerId === u.id).map(r => r.state.meet.id) });
   });
   app.get('/api/meets/:id', (req, res) => res.json(find(req.params.id).state));
 
@@ -124,6 +156,7 @@ export async function createServer({ dataDir, demo = false }) {
   app.post('/api/meets/:id/op', (req, res) => {
     const rec = find(req.params.id); needScorer(req, rec);
     const { id, op } = req.body || {};
+    if (op && OWNER_OPS.has(op.name) && !owns(req, rec)) throw new OpError('Only the meet’s director can do that.', 403);
     if (typeof id !== 'string' || !/^[\w-]{8,80}$/.test(id)) throw new OpError('Bad change id');
     if (!rec.done.includes(id)) { // a resend after a dropped connection is not applied twice
       const state = applyOp(rec.state, op, Date.now());
@@ -141,9 +174,7 @@ export async function createServer({ dataDir, demo = false }) {
   app.post('/api/meets/:id/delete', (req, res) => {
     const rec = find(req.params.id);
     if (!owns(req, rec)) throw new OpError('Only the meet’s director can delete it.', 403);
-    storage.deleteMeet(req.params.id);
-    meets.delete(req.params.id);
-    for (const c of wss.clients) if (c.meetId === req.params.id) c.close(4004, 'deleted');
+    eraseMeet(req.params.id);
     res.json({ ok: true });
   });
   if (demo) app.post('/api/meets/demo/reset', (req, res) => {
@@ -163,6 +194,12 @@ export async function createServer({ dataDir, demo = false }) {
     if (!known) console.error(err);
     res.status(known ? err.status : 500).json({ error: err instanceof OpError ? err.message : known ? 'That request was not valid' : 'The server could not save that' });
   });
+
+  function eraseMeet(id) {
+    storage.deleteMeet(id);
+    meets.delete(id);
+    for (const c of wss.clients) if (c.meetId === id) c.close(4004, 'deleted');
+  }
 
   // ── Live updates: each page follows one meet ──
   const server = http.createServer(app);

@@ -25,10 +25,10 @@ export class Storage {
   constructor(dir) {
     assertDurable(dir);
     this.meets = path.join(dir, 'meets');
-    this.deleted = path.join(dir, 'deleted');
     this.usersFile = path.join(dir, 'users.json');
     fs.mkdirSync(this.meets, { recursive: true });
-    fs.mkdirSync(this.deleted, { recursive: true });
+    // Earlier versions kept a copy of deleted meets. Deleted now means erased, as the privacy policy says.
+    fs.rmSync(path.join(dir, 'deleted'), { recursive: true, force: true });
     const keyFile = path.join(dir, 'secret');
     if (!fs.existsSync(keyFile)) writeDurable(keyFile, crypto.randomBytes(32).toString('hex'));
     this.secret = fs.readFileSync(keyFile, 'utf8').trim();
@@ -45,15 +45,14 @@ export class Storage {
     return all;
   }
   saveMeet(rec) { writeDurable(path.join(this.meets, rec.state.meet.id + '.json'), JSON.stringify(rec)); }
-  // Deleted meets are moved aside, not erased, so a mistake can be undone by hand.
-  deleteMeet(id) { fs.renameSync(path.join(this.meets, id + '.json'), path.join(this.deleted, id + '.json')); }
+  deleteMeet(id) { fs.unlinkSync(path.join(this.meets, id + '.json')); }
 
   // Read when needed, so reset-password.js takes effect without a restart.
   users() {
     if (!fs.existsSync(this.usersFile)) return [];
-    const { mtimeMs } = fs.statSync(this.usersFile);
-    if (mtimeMs !== this.usersTime) { this.usersCache = JSON.parse(fs.readFileSync(this.usersFile, 'utf8')); this.usersTime = mtimeMs; }
+    const { mtimeMs, ino } = fs.statSync(this.usersFile), version = ino + ':' + mtimeMs; // two saves can share a time
+    if (version !== this.usersVersion) { this.usersCache = JSON.parse(fs.readFileSync(this.usersFile, 'utf8')); this.usersVersion = version; }
     return this.usersCache;
   }
-  saveUsers(list) { writeDurable(this.usersFile, JSON.stringify(list)); }
+  saveUsers(list) { writeDurable(this.usersFile, JSON.stringify(list)); this.usersVersion = null; }
 }

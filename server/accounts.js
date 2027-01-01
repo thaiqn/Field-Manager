@@ -24,7 +24,7 @@ function profile(p) {
   if (!US_STATES.some(s => s[0] === state)) throw new OpError('Choose your state.');
   return { school, city, state };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state };
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, listId: u.listId || null };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -68,6 +68,17 @@ export class Accounts {
     if (!u || !same(hash, u.hash)) throw new OpError('That email and password don’t match an account.', 401);
     return u;
   }
+  async checkPassword(u, password) {
+    const { hash } = await hashPassword(String(password ?? '').slice(0, 200), u.salt);
+    if (!same(hash, u.hash)) throw new OpError('That password is not right.', 403);
+  }
+  deleteUser(id) { this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
+  // A director's public list of meets has its own random address, made when they choose to share it.
+  shareList(id, on) {
+    this.storage.saveUsers(this.storage.users().map(u => (u.id !== id ? u : { ...u, listId: on ? u.listId || crypto.randomBytes(6).toString('hex') : null })));
+    return this.storage.users().find(u => u.id === id);
+  }
+  listOwner(listId) { return this.storage.users().find(u => u.listId && u.listId === listId); }
   updateProfile(id, p) {
     const name = clean(p.name, 80);
     if (!name) throw new OpError('Enter your name.');

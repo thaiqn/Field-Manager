@@ -2,6 +2,7 @@
 // Shared by the server (which decides) and the browser (which previews the same change instantly).
 import { marks } from './marks.js';
 import { eventStatus } from './flights.js';
+import { US_STATES } from './us-states.js';
 const { fi, rankHorizontal } = marks;
 
 export class OpError extends Error {
@@ -26,15 +27,48 @@ const isoDate = v => (v == null || v === '' ? null : typeof v === 'string' && /^
 const attemptFormat = v => (v === 'open4' || v === 'final3' ? v : bad('Unknown attempt format'));
 const jumpOrder = v => (v === 'five-alive' ? v : 'standard');
 
+// Where a meet belongs, used by the filters on Meet results. Every field is optional.
+export const PLACE_FIELDS = ['state', 'section', 'league', 'division', 'city'];
+function place(p) {
+  const out = {};
+  for (const k of PLACE_FIELDS) {
+    if (p[k] === undefined) continue; // not sent: leave it as it is
+    out[k] = text(p[k], 60, k[0].toUpperCase() + k.slice(1)).replace(/\s+/g, ' ');
+  }
+  if (out.state && !US_STATES.some(s => s[0] === out.state)) bad('Unknown state');
+  return out;
+}
+
+// "Anna Lee" -> "A. Lee". Keeps only the first initial and the last name; middle names go too.
+const PARTICLES = new Set(['de', 'del', 'della', 'der', 'di', 'da', 'dos', 'du', 'la', 'le', 'van', 'von', 'den', 'ter', 'bin', 'al', 'el', 'st', 'st.']);
+const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
+export function shortName(name) {
+  let n = name.trim().replace(/\s+/g, ' ');
+  const [last, first] = n.split(/\s*,\s*/);
+  if (first && !SUFFIX.test(first)) n = first + ' ' + last; // "Lee, Anna"
+  const parts = n.replace(/,/g, '').split(' ').filter(Boolean);
+  if (!parts.length) return '';
+  const initial = (Array.from(parts[0].replace(/^[^\p{L}\p{N}]+/u, ''))[0] || '').toUpperCase() + '.';
+  let end = parts.length;
+  while (end > 2 && SUFFIX.test(parts[end - 1])) end--;
+  let i = end - 1;
+  while (i > 1 && PARTICLES.has(parts[i - 1].toLowerCase())) i--;
+  return i < 1 ? initial : [initial, ...parts.slice(i)].join(' ');
+}
+export const HIDDEN_NAME = 'Athlete hidden';
+// Changes that cannot be undone: only the meet's director may make them.
+export const OWNER_OPS = new Set(['useInitials', 'hideAthlete']);
+
 // 3 + 3 events: attempts 1–3 are on each flight, attempts 4–6 on the event (ev.finals.marks).
 export const PRELIMS = 3;
 
-export function blankMeet(id, { name, venue, date, dateISO } = {}) {
+export function blankMeet(id, { name, venue, date, dateISO, initials, ...where } = {}) {
   return {
     rev: 1, lastChange: null,
     meet: {
       id, name: text(name, 80, 'Meet name', true), venue: text(venue, 80, 'Venue') || '—',
       date: text(date, 40, 'Date') || 'Date TBD', dateISO: isoDate(dateISO),
+      ...place(where), ...(initials === true && { initials: true }),
     },
     events: [],
   };
@@ -137,9 +171,20 @@ const ops = {
   updateMeet(s, a) {
     Object.assign(s.meet, {
       name: text(a.name, 80, 'Meet name', true), venue: text(a.venue, 80, 'Venue'),
-      date: text(a.date, 40, 'Date'), dateISO: isoDate(a.dateISO),
+      date: text(a.date, 40, 'Date'), dateISO: isoDate(a.dateISO), ...place(a),
     });
     return { type: 'meet' };
+  },
+  // Keeps only the short form of every name, now and for athletes added later. There is no way back.
+  useInitials(s) {
+    s.meet.initials = true;
+    s.events.forEach(ev => ev.flights.forEach(f => f.athletes.forEach(a => { if (!a.hidden) a.name = shortName(a.name); })));
+    return { type: 'meet' };
+  },
+  // Erases who the athlete is but keeps their school and marks, so places stay right.
+  hideAthlete(s, a) {
+    Object.assign(athlete(flight(s, a), a.athleteId), { name: HIDDEN_NAME, bib: '—', hidden: true });
+    return { type: 'setup' };
   },
   // School name colour on results: a hex colour, or null for the default.
   setTeamColor(s, a) {
@@ -198,9 +243,10 @@ const ops = {
   addAthlete(s, a) {
     const f = flight(s, a);
     if (f.athletes.length >= 100) bad('This flight is full');
+    const name = text(a.name, 60, 'Name', true);
     f.athletes.push({
-      id: uniqueId(s, a.id), name: text(a.name, 60, 'Name', true), team: text(a.team, 40, 'Team') || '—',
-      bib: text(a.bib, 8, 'Bib') || '—', seedM: num(a.seedM, 0, 120, 'Seed'),
+      id: uniqueId(s, a.id), name: s.meet.initials ? shortName(name) : name, team: text(a.team, 40, 'Team') || '—',
+      bib: text(a.bib, 20, 'Bib / league ID') || '—', seedM: num(a.seedM, 0, 120, 'Seed'),
     });
     return { type: 'setup' };
   },

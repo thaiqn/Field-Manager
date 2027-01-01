@@ -3,10 +3,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { marks as M } from '../shared/marks.js';
 import { auth } from './auth.js';
+import { US_STATES } from '../shared/us-states.js';
+import { suggestions } from './places.js';
 import { store as S, boot } from './store.js';
 import { hytek } from './hytek-export.js';
 import {
-  useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, eventFlights, finalsFlight,
+  SiteFooter, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, eventFlights, finalsFlight,
   HorizBoard, VertBoard, flightStatus, eventStatus, horizQueue, athleteById,
 } from './shared-ui.jsx';
 
@@ -65,7 +67,7 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
           {!existing && nextAthlete && <div className="pad-now-next">Next: <strong>{nextAthlete.name}</strong></div>}
         </div>
         <div className="pad-now-name">{athlete.name}</div>
-        <div className="pad-now-sub"><strong>{athlete.team}</strong> · #{athlete.bib} · Seed {M.fmtMark(athlete.seedM, units)}</div>
+        <div className="pad-now-sub"><strong>{athlete.team}</strong> {athlete.bib !== '—' && ' · #' + athlete.bib} · Seed {M.fmtMark(athlete.seedM, units)}</div>
       </div>
       <div className="pad-body">
         <div className="pad-readout" aria-live="polite">
@@ -176,7 +178,7 @@ function EntryPadVert({ units, event, flight }) {
       <div className="pad-now">
         <div className="pad-now-eyebrow">{athlete ? 'Now attempting · try ' + (curStr.length + 1) + ' of 3' : 'Height complete'}</div>
         <div className="pad-now-name">{athlete ? athlete.name : 'Raise the bar'}</div>
-        <div className="pad-now-sub">{athlete ? athlete.team + ' · #' + athlete.bib + (curStr ? ' · so far: ' + curStr : '') : M.vertAlive(flight).length + ' athletes still in'}</div>
+        <div className="pad-now-sub">{athlete ? athlete.team + (athlete.bib !== '—' ? ' · #' + athlete.bib : '') + (curStr ? ' · so far: ' + curStr : '') : M.vertAlive(flight).length + ' athletes still in'}</div>
       </div>
       <div className="pad-body">
         <div className="ve-bar">
@@ -454,6 +456,50 @@ function JumpOrderCard({ event }) {
   );
 }
 
+// ── Where the meet belongs: what people filter by on Meet results ──
+function PlaceCard({ meet, setMeet }) {
+  const field = k => (
+    <div className="form-field" key={k}>
+      <label htmlFor={'pl-' + k}>{PLACE_LABELS[k]}</label>
+      {k === 'state' ? (
+        <select id="pl-state" value={meet.state || ''} onChange={e => { const next = { ...meet, state: e.target.value }; setMeet(next); S.updateMeet(next); }}>
+          <option value="">Choose…</option>
+          {US_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </select>
+      ) : (
+        <React.Fragment>
+          <input id={'pl-' + k} list={'pl-' + k + '-list'} maxLength={60} value={meet[k] || ''} onChange={e => setMeet({ ...meet, [k]: e.target.value })} onBlur={() => S.updateMeet(meet)} />
+          <datalist id={'pl-' + k + '-list'}>{suggestions(k, meet.state).map(v => <option key={v} value={v} />)}</datalist>
+        </React.Fragment>
+      )}
+    </div>
+  );
+  return (
+    <div className="setup-card">
+      <h3 className="setup-title">Location and league</h3>
+      <p className="lock-dek" style={{ margin: 0 }}>Helps people find this meet with the filters on Meet results. Leave out anything that doesn’t apply.</p>
+      <div className="setup-grid">{['state', 'city', 'section', 'league', 'division'].map(field)}</div>
+    </div>
+  );
+}
+
+// ── Athlete names: full, or first initial and last name ─────────
+function NamesCard({ meet }) {
+  return (
+    <div className="setup-card">
+      <h3 className="setup-title">Athlete names</h3>
+      <p className="lock-dek" style={{ margin: 0 }}>
+        {meet.initials ? 'This meet shows first initials and last names, like “A. Lee”. Full names were not kept, and athletes you add are shortened too.'
+          : 'Results are public and show full names. You can switch this meet to first initials, like “A. Lee”. Full names are erased, so it can’t be undone.'}
+        {' '}<a href="privacy.html">Privacy policy</a>
+      </p>
+      {!meet.initials && (S.isOwner(meet.id)
+        ? <div><ConfirmButton className="btn btn-outline btn-sm" armedLabel="Tap again — full names are erased" onConfirm={S.useInitials}>Show initials only</ConfirmButton></div>
+        : <p className="lock-dek" style={{ margin: 0 }}>Only this meet’s director can switch it, after signing in.</p>)}
+    </div>
+  );
+}
+
 // ── Setup tab ───────────────────────────────────────────────────
 function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet }) {
   const [copied, setCopied] = React.useState(false); // true | 'fail'
@@ -497,6 +543,9 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
             <input value={meet.date} onChange={e => setMeet({ ...meet, date: e.target.value })} onBlur={() => S.updateMeet(meet)} /></div>
         </div>
       </div>
+
+      <PlaceCard meet={meet} setMeet={setMeet} />
+      <NamesCard meet={state.meet} />
 
       <div className="setup-card">
         <h3 className="setup-title">Events & flights</h3>
@@ -543,7 +592,10 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
           {flight.athletes.map(a => (
             <div key={a.id} className="roster-line">
               <strong>{a.name}</strong>
-              <span className="mono">{a.team} · #{a.bib} · seed {(flight.type === 'vertical' ? M.fmtHeight : M.fmtMark)(a.seedM, units)}</span>
+              <span className="mono">{a.team}{a.bib !== '—' && ' · #' + a.bib} · seed {(flight.type === 'vertical' ? M.fmtHeight : M.fmtMark)(a.seedM, units)}</span>
+              {!flight.finals && !a.hidden && S.isOwner(state.meet.id) && (
+                <ConfirmButton className="roster-hide" title="Erase this name and keep the marks" armedLabel="Tap again — name is erased" onConfirm={() => S.hideAthlete(eventId, flightId, a.id)}>Hide name</ConfirmButton>
+              )}
               {!flight.finals && <button type="button" className="roster-x" title="Remove athlete" onClick={() => S.removeAthlete(eventId, flightId, a.id)}>✕</button>}
               {flight.finals && a.flightName && <span className="mono">from {a.flightName}</span>}
             </div>
@@ -555,8 +607,8 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
             <input value={ath.name} onChange={e => setAth({ ...ath, name: e.target.value })} placeholder="Athlete name" /></div>
           <div className="form-field"><label htmlFor="ath-team">Team / school</label>
             <SchoolInput id="ath-team" value={ath.team} onChange={v => setAth(cur => ({ ...cur, team: v }))} /></div>
-          <div className="form-field"><label>Bib</label>
-            <input value={ath.bib} onChange={e => setAth({ ...ath, bib: e.target.value })} placeholder="000" inputMode="numeric" /></div>
+          <div className="form-field"><label htmlFor="ath-bib">Bib # / league ID #</label>
+            <input id="ath-bib" maxLength={20} value={ath.bib} onChange={e => setAth({ ...ath, bib: e.target.value })} placeholder="000" /></div>
           {units === 'imperial' ? (
             <div className="form-field"><label>Seed (ft + in)</label>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -701,6 +753,7 @@ function LockScreen({ onUnlock, unlockedMeets, onResume, user }) {
           <a href="index.html">← Home</a>
           <ThemeToggle />
           <a href="results.html">Live results</a>
+          <a href="privacy.html">Privacy</a>
         </div>
       </div>
     </div>
@@ -888,6 +941,7 @@ function OfficialApp() {
         {tab === 'setup' && (
           <SetupTab key={meetId} state={state} units={units} event={event} flight={flight} eventId={event.id} flightId={flight.id} onDeleteMeet={deleteMeet} />
         )}
+        <SiteFooter />
       </div>
     </div>
   );

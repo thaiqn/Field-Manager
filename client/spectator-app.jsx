@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { store as S, boot } from './store.js';
 import {
   useMeetState, useUnits, AppTop, SegUnits, Chips,
-  OfficialsDialog, AutoNote, HorizBoard, VertBoard, flightStatus, eventStatus, combineFlights, canCombine, eventFlights, finalsFlight,
+  OfficialsDialog, AutoNote, SiteFooter, HorizBoard, VertBoard, flightStatus, eventStatus, combineFlights, canCombine, eventFlights, finalsFlight,
 } from './shared-ui.jsx';
 
 
@@ -59,7 +59,7 @@ function SpectatorApp() {
     return () => clearTimeout(t);
   }, [state.rev]);
 
-  if (!event || !flight) return <div className="app-shell"><a className="ml-back" href="results.html">← All meets</a><div className="empty-note">No events published yet{state.meet.name && ' for ' + state.meet.name}.</div></div>;
+  if (!event || !flight) return <div className="app-shell"><a className="ml-back" href="results.html">← All meets</a><div className="empty-note">No events published yet{state.meet.name && ' for ' + state.meet.name}.</div><SiteFooter /></div>;
   const anyLive = state.events.some(e => eventStatus(e) === 'live');
 
   return (
@@ -100,6 +100,7 @@ function SpectatorApp() {
         )}
 
         <AutoNote />
+        <SiteFooter />
       </div>
 
       {officials && (

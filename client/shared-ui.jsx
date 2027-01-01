@@ -213,6 +213,13 @@ function AutoNote() {
   return <p className="auto-note" role="status">{online ? 'Updates automatically — no refresh needed' : 'No connection. Reconnecting…'}</p>;
 }
 
+// Under every page.
+function SiteFooter() {
+  return <footer className="site-foot"><a href="index.html">Field Events Live</a><a href="privacy.html">Privacy</a></footer>;
+}
+// Where a meet belongs: the same five fields in Setup and on Meet results.
+const PLACE_LABELS = { state: 'State', section: 'Section', league: 'League', division: 'Division', city: 'City' };
+
 // ── App chrome ──────────────────────────────────────────────────
 function AppTop({ kicker, live, meet, children, after }) {
   return (
@@ -876,7 +883,7 @@ function VertBoard({ event, flight, units, lastChange, showHero, view: viewProp,
 
 export {
   useMeetState, useUnits, flightStatus, eventStatus, horizQueue, athleteById,
-  useDirector, DirectorLink, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
+  SiteFooter, PLACE_LABELS, useDirector, DirectorLink, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
   AppTop, ThemeToggle, SegUnits, Chips, Badge, Badges, attInfo, bestIdxOf, HeroCard, HorizBoard, VertBoard,
   useJustIn, JustInBar, justInWhat, LINGER_MS, finalsFlight, eventFlights, finalistIds, teamColor, TeamName, readableOn, TEAM_BG, contrast, hexToRgb, upcomingAthletes, combineFlights, canCombine, BOARD_SORTS, ordinal,
 };

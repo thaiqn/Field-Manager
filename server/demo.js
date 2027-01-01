@@ -3,10 +3,15 @@ import { seedDemo, seedPast, seedFiveAlive } from '../shared/demo.js';
 
 export const DEMO_LOGIN = { email: 'director@demo.meet', password: 'trackfield' };
 
+const WHERE = {
+  demo: { state: 'CA', city: 'Milpitas', section: 'CIF Central Coast', league: 'MVAL', division: 'Division 1' },
+  'demo-past': { state: 'CA', city: 'Palo Alto', section: 'CIF Central Coast', league: '', division: '' },
+};
+
 // The seeds predate server storage: codes live beside the meet, never in it.
 function toState(seed, id) {
   const { code, ownerId, finalsV2, ...meet } = seed.meet; // eslint-disable-line no-unused-vars
-  return { ...seed, meet: { ...meet, id, dateISO: meet.dateISO || null } };
+  return { ...seed, meet: { ...meet, id, dateISO: meet.dateISO || null, ...WHERE[id] } };
 }
 export function freshDemo() {
   const s = toState(seedDemo(), 'demo');

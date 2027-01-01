@@ -6,12 +6,11 @@
 <title>Create a meet — Field Events Live</title>
 <meta name="description" content="Field Events Live — live field-event scoring and results.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181818'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.5' fill='%23FDB814'/%3E%3Crect x='6' y='9' width='12' height='5' rx='1.5' fill='%230022FF'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="preload" href="./fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script src="./theme.js"></script>
 <script type="module" src="./js/create-meet.js"></script>
 <link rel="stylesheet" href="./css/create-meet.css">
+<link rel="stylesheet" href="./css/site.css">
 </head>
 <body>
 <main class="wrap-narrow" data-screen-label="Create a meet">
@@ -53,12 +52,41 @@
           <label for="cm-date">Date</label>
           <input id="cm-date" name="date" type="date">
         </div>
+        <div class="form-field">
+          <label for="cm-state">State</label>
+          <select id="cm-state" name="state"><option value="">Choose…</option></select>
+        </div>
+        <div class="form-field">
+          <label for="cm-city">City</label>
+          <input id="cm-city" name="city" list="cm-city-list" maxlength="60" placeholder="Milpitas" autocomplete="off">
+          <datalist id="cm-city-list"></datalist>
+        </div>
+        <div class="form-field">
+          <label for="cm-section">Section (optional)</label>
+          <input id="cm-section" name="section" list="cm-section-list" maxlength="60" placeholder="CIF Central Coast" autocomplete="off">
+          <datalist id="cm-section-list"></datalist>
+        </div>
+        <div class="form-field">
+          <label for="cm-league">League (optional)</label>
+          <input id="cm-league" name="league" list="cm-league-list" maxlength="60" placeholder="SCVAL" autocomplete="off">
+          <datalist id="cm-league-list"></datalist>
+        </div>
+        <div class="form-field">
+          <label for="cm-division">Division (optional)</label>
+          <input id="cm-division" name="division" list="cm-division-list" maxlength="60" placeholder="Division 1" autocomplete="off">
+          <datalist id="cm-division-list"></datalist>
+        </div>
       </div>
 
       <fieldset class="ev-set">
         <legend>Field events</legend>
         <div id="cm-events"></div>
       </fieldset>
+
+      <div class="cm-public">
+        <p><strong>Results are public.</strong> Anyone can see athletes’ names, schools and marks. Make sure your school allows that. See the <a href="privacy.html" target="_blank" rel="noopener">privacy policy<span class="sr-only"> (opens in a new tab)</span></a>.</p>
+        <label class="cm-check"><input type="checkbox" id="cm-initials"><span><strong>Show initials only, like “A. Lee”</strong>Full names are never saved, so this can’t be undone. You can also switch later in Setup.</span></label>
+      </div>
 
       <p class="director-err" id="cm-err" role="alert"></p>
 
@@ -81,6 +109,7 @@
       </div>
     </div>
   </section>
+  <footer class="site-foot"><a href="index.html">Field Events Live</a><a href="privacy.html">Privacy</a></footer>
 </main>
 </body>
 </html>
