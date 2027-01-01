@@ -1,4 +1,4 @@
-// admin-app.jsx — Site admin: approve, ban and help meet directors, protect names, hand over or delete meets, and see what was done.
+// admin-app.jsx — Site admin: review, ban and help meet directors, protect names, hand over or delete meets, and see what was done.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
@@ -9,7 +9,7 @@ const day = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 
 const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
 const has = (q, ...parts) => q.toLowerCase().split(/\s+/).every(w => parts.join(' ').toLowerCase().includes(w));
 
-const waits = u => ((u.pending || u.unverified) && !u.banned ? 1 : 0);
+const waits = u => (u.unverified && !u.banned ? 1 : 0);
 
 function Panel() {
   const [data, setData] = React.useState(null); // { users, meets }
@@ -49,7 +49,7 @@ function Panel() {
   const reload = () => api('/admin').then(setData, x => setErr(x.message));
   if (!data) return <div className="empty-note" role="status">{err || 'Loading…'}</div>;
   const owner = Object.fromEntries(data.users.map(u => [u.id, u]));
-  const users = data.users.filter(u => has(q, u.name, u.email, u.school, u.city, u.state, u.banned ? 'banned' : u.unverified ? 'not confirmed' : u.pending ? 'waiting' : '')).sort((a, b) => waits(b) - waits(a));
+  const users = data.users.filter(u => has(q, u.name, u.email, u.school, u.city, u.state, u.banned ? 'banned' : u.unverified ? 'not confirmed' : '')).sort((a, b) => waits(b) - waits(a));
   const meets = data.meets.filter(m => { const u = owner[m.ownerId]; return has(q, m.name, m.venue, m.date, u ? u.name + ' ' + u.email + ' ' + u.school : ''); });
   return (
     <React.Fragment>
@@ -67,19 +67,44 @@ function Panel() {
         </section>
       )}
 
+      <section className="dir-card" aria-labelledby="ad-review">
+        <h2 className="dir-h" id="ad-review">Review ({data.review.length})</h2>
+        <p className="dir-text">{data.review.length ? 'These accounts look like they could be spam. The check can be wrong, and they can use the site until you ban them. Banning leaves their meets up, so delete those under Meets.' : 'Nothing to review. Accounts that look like spam show up here.'}</p>
+        <ul className="dir-meets">
+          {data.review.map(({ id, why }) => {
+            const u = owner[id], theirs = data.meets.filter(m => m.ownerId === id);
+            return (
+              <li key={id} className="dir-meet">
+                <div className="dir-meet-id">
+                  <div className="dir-meet-name">{u.name}</div>
+                  <div className="dir-meet-meta">{u.email}</div>
+                  <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), 'joined ' + day(u.createdAt)].filter(Boolean).join(' · ')}</div>
+                  <ul className="ad-why">{why.slice(0, 5).map(f => <li key={f.key}>{f.text}</li>)}{why.length > 5 && <li>And {why.length - 5} more.</li>}</ul>
+                  {theirs.length > 0 && <div className="dir-meet-meta">{plural(theirs.length, 'meet')}: {theirs.slice(0, 5).map((m, i) => <React.Fragment key={m.id}>{i > 0 && ', '}<a href={'live.html#meet=' + m.id}>{m.name}</a></React.Fragment>)}{theirs.length > 5 && ' and more'}</div>}
+                </div>
+                <div className="dir-meet-actions">
+                  <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/reviewed', { user: id, keys: why.map(f => f.key) }, u.name + ' won’t come up again unless something new looks wrong.')}>Looks fine<span className="sr-only">: {u.name}</span></button>
+                  <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to ban ' + u.name} onConfirm={() => run('/ban', { user: id, on: true }, u.name + ' is banned.')}>Ban<span className="sr-only"> {u.name}</span></ConfirmButton>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
       <section className="dir-card" aria-labelledby="ad-users">
         <h2 className="dir-h" id="ad-users">Directors ({users.length})</h2>
-        <p className="dir-text">A banned director is signed out and can’t sign in. Their meets stay public, but the meet codes change so nobody can score them. Unbanning brings everything back with the new codes. New directors can’t create meets until you approve them.</p>
+        <p className="dir-text">A banned director is signed out and can’t sign in. Their meets stay public, but the meet codes change so nobody can score them. Unbanning brings everything back with the new codes. New directors can create meets as soon as they confirm their email. If someone’s email never arrives, you can let them in here.</p>
         <ul className="dir-meets">
           {users.map(u => (
             <li key={u.id} className="dir-meet">
               <div className="dir-meet-id">
-                <div className="dir-meet-name">{u.name}{u.admin && <span className="dir-final">Admin</span>}{u.banned ? <span className="ad-banned">Banned {day(u.banned)}</span> : waits(u) > 0 && <span className="ad-wait">{u.unverified ? 'Email not confirmed' : 'Waiting for approval'}</span>}</div>
+                <div className="dir-meet-name">{u.name}{u.admin && <span className="dir-final">Admin</span>}{u.banned ? <span className="ad-banned">Banned {day(u.banned)}</span> : waits(u) > 0 && <span className="ad-wait">Email not confirmed</span>}</div>
                 <div className="dir-meet-meta">{u.email}</div>
                 <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), plural(u.meets, 'meet'), 'joined ' + day(u.createdAt)].filter(Boolean).join(' · ')}</div>
               </div>
               <div className="dir-meet-actions">
-                {waits(u) > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/approve', { user: u.id }, u.name + ' can now create meets.')}>{u.unverified ? 'Approve anyway' : 'Approve'}<span className="sr-only"> {u.name}</span></button>}
+                {waits(u) > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/approve', { user: u.id }, u.name + ' can now create meets.')}>Let in anyway<span className="sr-only"> {u.name}</span></button>}
                 {!u.admin && !u.banned && <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to replace the password of ' + u.name} onConfirm={() => reset(u)}>Reset password<span className="sr-only"> of {u.name}</span></ConfirmButton>}
                 {u.admin ? null : u.banned
                   ? <button type="button" className="btn btn-outline btn-sm" disabled={busy} aria-label={'Unban ' + u.name} onClick={() => run('/ban', { user: u.id, on: false }, u.name + ' can sign in again.')}>Unban</button>
@@ -134,7 +159,7 @@ function Panel() {
 
 const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const DID = {
-  ban: e => 'banned ' + e.user, unban: e => 'unbanned ' + e.user, approve: e => 'approved ' + e.user, 'reset-password': e => 'reset the password of ' + e.user,
+  ban: e => 'banned ' + e.user, unban: e => 'unbanned ' + e.user, approve: e => 'let in ' + e.user, reviewed: e => 'checked ' + e.user + ' and found it fine', 'reset-password': e => 'reset the password of ' + e.user,
   'give-meet': e => 'gave ' + e.meet + ' to ' + e.user, 'delete-meet': e => 'deleted the meet ' + e.meet,
   'hide-name': e => 'hid an athlete’s name in ' + e.meet, initials: e => 'switched ' + e.meet + ' to initials', backup: () => 'downloaded a backup',
 };

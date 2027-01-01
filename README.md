@@ -58,8 +58,8 @@ To put back meets from a file made with Download backup (only adds missing meets
 - `public/privacy.html` must match how the app works. Update it if storage, backups (`snapshot_retention` in `fly.toml`) or outside services change.
 - Pages load only from this site (see the Content-Security-Policy in `server/index.js`). Fonts are in `public/fonts/`.
 - "Show initials only" and "Hide name" erase names from storage. Only the meet's director or a site admin can use them.
-- Anyone who can open the site can create a director account. Once there is a site admin, new accounts must be approved on `/admin.html` before they can create meets. Directors can change only their own meets.
-- Site admins get `/admin.html`, where they can approve and ban directors, reset passwords, hide names, hand over or delete meets, download a backup and read the log. Only `server/make-admin.js` makes one.
+- Anyone who can open the site can create a director account. With email set up, they confirm their address first. `server/spam-check.js` points out accounts that look like spam under Review on `/admin.html`. It never blocks anyone. Directors can change only their own meets.
+- Site admins get `/admin.html`, where they can review and ban directors, reset passwords, hide names, hand over or delete meets, download a backup and read the log. Only `server/make-admin.js` makes one.
 - Passwords are reset on `/admin.html` or with the command above. With email set up, directors can also use "Forgot password?".
 - Email goes through Resend (`server/mail.js`) and only confirms new directors' addresses and resets passwords. It is off until the key is set: `fly secrets set RESEND_API_KEY=...` (sending access only, limited to the sending domain). Keep open and click tracking off in Resend, as the privacy page promises no tracking. The sender and link addresses are in `fly.toml`.
 - Wind is asked for only in events named long jump or triple jump, and is always optional. Over 2.0 m/s the mark still counts for places but earns no record badge.

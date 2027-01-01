@@ -64,11 +64,7 @@ store.loadList().then(() => { fillSources(); prefill(); }, () => {});
 
 const gate = () => {
   const user = auth.currentUser();
-  const waiting = !!user && !!(user.pending || user.unverified);
-  if (waiting && user.unverified) {
-    $('cm-wait-title').textContent = 'Confirm your email first';
-    $('cm-wait-text').textContent = 'We sent you an email with a link. Open it, then reload this page. You can send it again from your director page.';
-  }
+  const waiting = !!user && !!user.unverified;
   $('cm-main').hidden = !user || waiting; $('cm-gate').hidden = !!user; $('cm-wait').hidden = !waiting;
   fillSources(); prefill();
   if (user && user.school && !$('cm-venue').value) $('cm-venue').value = user.school;

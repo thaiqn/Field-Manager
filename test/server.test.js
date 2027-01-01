@@ -17,6 +17,7 @@ import { eventResults, pointsFor, teamPoints, fmtPoints } from '../shared/result
 import { hasWind } from '../shared/events.js';
 import { marks as M } from '../shared/marks.js';
 import { hytek } from '../client/hytek-export.js';
+import { findings } from '../server/spam-check.js';
 import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
@@ -273,6 +274,60 @@ test('new directors start with the guide, and their progress is kept', async () 
   await b.stop();
 });
 
+test('spam check: points out odd accounts, leaves real names alone', () => {
+  const u = { name: 'Pat Lee', school: 'Milpitas High School', city: 'Milpitas', email: 'pat@example.com' }, keys = (x, meets = []) => findings({ ...u, ...x }, meets).map(f => f.key.split(':')[0]);
+  for (const name of ['Pat Lee', 'Ng', 'Loan Nguyen', 'Mike Krzyzewski', 'DeShawn McKnight', 'Hirschfeld Schwartz', 'MacKenzie LaRue', 'Lynch', 'José Ñandú', 'J.R. Smith', '李小龍', 'Robert St. John III']) assert.deepEqual(keys({ name }), [], name);
+  for (const school of ['PS 118', 'St. Mary’s', 'Cristo Rey', 'MVHS', 'Wm. S. Hart High']) assert.deepEqual(keys({ school }), [], school);
+  assert.deepEqual(keys({ name: 'xkjhdfgq' }), ['name']);
+  assert.deepEqual(keys({ name: 'BfGotRwQaZe' }), ['name']);
+  assert.deepEqual(keys({ name: 'Win at www.example.test' }), ['name']);
+  assert.deepEqual(keys({ school: 'Best Casino Bonus' }), ['school']);
+  assert.deepEqual(keys({ email: 'a@mail.yopmail.com' }), ['email']);
+  assert.deepEqual(keys({ signUp: { trap: true, nearby: 4 } }), ['trap', 'network']);
+  assert.deepEqual(keys({ signUp: { nearby: 3 } }), []);
+  const meet = (id, name, createdAt) => ({ createdAt, state: { meet: { id, name, venue: 'Track' }, events: [] } });
+  assert.deepEqual(keys({}, Array.from({ length: 8 }, (_, i) => meet('m' + i, 'Meet', i))), ['many']);
+  assert.deepEqual(keys({}, Array.from({ length: 8 }, (_, i) => meet('m' + i, 'Meet', i * 864e5))), []);
+  assert.deepEqual(keys({}, [meet('m1', 'Buy at shop.xyz', 1)]), ['meet']);
+});
+
+test('accounts that look like spam come up for review once, and again only for something new', async () => {
+  const a = await start(), boss = await a.signUp('boss@example.com');
+  execFileSync(process.execPath, ['server/make-admin.js', 'boss@example.com'], { env: { ...process.env, DATA_DIR: a.dataDir }, stdio: 'pipe' });
+  const fine = await a.signUp('fine@example.com');
+  const bot = { cookie: (await a.call('/signup', { name: 'Test Coach', email: 'bot@example.com', password: 'long-enough', school: 'Test High', city: 'Town', state: 'CA', website: 'x' })).cookie };
+  const review = async () => (await a.call('/admin', undefined, boss)).body.review;
+  const [found] = await review();
+  assert.deepEqual([(await review()).length, found.why.map(f => f.key)], [1, ['trap']]);
+  assert.equal((await a.call('/me', undefined, boss)).body.review, 1);
+  const own = await a.call('/me', undefined, bot);
+  assert.ok(!/trap|signUp|review/.test(JSON.stringify(own.body))); // they aren't told
+  const made = await a.call('/meets', MEET, bot);
+  assert.equal(made.status, 200); // and they aren't blocked
+  // Something new turns up while the admin is still looking at the first list: it isn't settled with it.
+  await a.op(made.body.id, 'updateMeet', { name: 'Free casino', venue: 'x', date: '' }, bot);
+  await a.call('/admin/reviewed', { user: found.id, keys: ['trap', 'made-up'] }, boss);
+  assert.deepEqual((await review()).map(x => x.why.length), [1]);
+  await a.call('/admin/reviewed', { user: found.id, keys: (await review())[0].why.map(f => f.key) }, boss);
+  assert.deepEqual(await review(), []);
+  await a.op(made.body.id, 'updateMeet', { name: 'See spam.xyz', venue: 'x', date: '' }, bot);
+  assert.equal((await review()).length, 1);
+  await a.call('/admin/ban', { user: found.id, on: true }, boss);
+  assert.deepEqual(await review(), []);
+  // The fourth account from one network in a day is pointed out. No address is saved.
+  await a.signUp('five@example.com');
+  assert.deepEqual((await review()).map(x => x.why[0].key), ['network']);
+  const file = path.join(a.dataDir, 'users.json');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('127.0.0.1'));
+  // Someone left waiting by an earlier version is let in.
+  await a.stop();
+  fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(u => (u.email === 'fine@example.com' ? { ...u, pending: true } : u))));
+  const b = await start(a.dataDir);
+  assert.equal((await b.call('/meets', MEET, fine)).status, 200);
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('pending'));
+  await b.stop();
+});
+
 test('suggestions match the start of a name first, then later words and notes', () => {
   const o = ['Los Altos', 'San Jose', 'Milpitas', 'Altadena'].map(value => ({ value })).concat({ value: 'SCVAL', note: 'Santa Clara Valley' });
   assert.deepEqual(rank(o, 'alt').map(x => x.value), ['Altadena', 'Los Altos']);
@@ -399,28 +454,20 @@ test('roster import reads spreadsheets, seeds and event names, and says what it 
   assert.deepEqual(readRoster(plain, c2, { events, into: 'e-hj' }).entries.map(e => [e.name, e.team, e.flight.id]), [['Anna Lee', 'Milpitas', 'f-3'], ['Jo Park', 'Los Altos', 'f-3']]);
 });
 
-test('site admin: approval, password reset, handing over a meet, names, log, backup and restore', async () => {
+test('site admin: password reset, handing over a meet, names, log, backup and restore', async () => {
   const a = await start(), m = await withMeet(a);
   const boss = await a.signUp('boss@example.com');
-  assert.ok(!(await a.call('/me', undefined, boss)).body.user.pending); // nobody waits until there is an admin
   const script = (file, ...args) => execFileSync(process.execPath, ['server/' + file, ...args], { env: { ...process.env, DATA_DIR: a.dataDir }, stdio: 'pipe' }).toString();
   script('make-admin.js', 'boss@example.com');
   const act = (p, b, who = boss) => a.call('/admin/' + p, b, who);
   const id = async email => (await a.call('/admin', undefined, boss)).body.users.find(u => u.email === email).id;
 
-  // Approval. Accounts from before keep working.
-  assert.equal((await a.call('/meets', MEET, m.director)).status, 200);
+  // Nobody waits for an admin.
   const late = await a.signUp('new@example.com'), newId = await id('new@example.com');
-  assert.equal((await a.call('/me', undefined, late)).body.user.pending, true);
-  assert.equal((await a.call('/me', undefined, boss)).body.waiting, 1);
-  assert.equal((await a.call('/meets', MEET, late)).status, 403);
-  await a.call('/profile', { name: 'New', school: 'S', city: 'C', state: 'CA', pending: false }, late);
-  assert.equal((await a.call('/meets', MEET, late)).status, 403);
-  assert.equal((await act('give-meet', { meet: m.id, user: newId })).status, 400);
-  for (const [p, b] of [['approve', { user: newId }], ['reset-password', { user: newId }], ['give-meet', { user: newId, meet: m.id }], ['backup', {}]]) {
+  await a.call('/profile', { name: 'New', school: 'S', city: 'C', state: 'CA' }, late);
+  for (const [p, b] of [['approve', { user: newId }], ['reviewed', { user: newId, keys: [] }], ['reset-password', { user: newId }], ['give-meet', { user: newId, meet: m.id }], ['backup', {}]]) {
     assert.equal((await act(p, b, m.director)).status, 403); assert.equal((await act(p, b, {})).status, 401);
   }
-  await act('approve', { user: newId });
   assert.equal((await a.call('/meets', MEET, late)).status, 200);
 
   // A reset signs them out. They can then choose their own password.
@@ -450,7 +497,7 @@ test('site admin: approval, password reset, handing over a meet, names, log, bac
   assert.ok(!JSON.stringify(backup).match(/hash|salt|@example/));
   await act('delete-meet', { meet: m.id });
   const view = (await a.call('/admin', undefined, boss)).body;
-  assert.deepEqual(view.log.map(e => e.what), ['delete-meet', 'backup', 'initials', 'hide-name', 'give-meet', 'reset-password', 'approve']);
+  assert.deepEqual(view.log.map(e => e.what), ['delete-meet', 'backup', 'initials', 'hide-name', 'give-meet', 'reset-password']);
   assert.equal(view.log[0].meet, 'Home Meet');
   assert.ok(!fs.readFileSync(path.join(a.dataDir, 'admin-log.json'), 'utf8').match(/Athlete|@|New/));
   await a.stop();

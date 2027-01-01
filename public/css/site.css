@@ -274,3 +274,7 @@
 .gd-again { margin: 0 0 20px; font-size: 14px; color: var(--sb-ink); }
 .gd-strip { display: grid; gap: 12px; margin: 16px 0; padding: 16px; border: 1.5px solid var(--sb-ink); border-radius: var(--r-lg); background: var(--sb-surface); }
 @media (max-width: 520px) { .gd-body:not([hidden]) { padding-left: 0; } }
+
+/* Spam review */
+.dir-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.ad-why { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--sb-ink); overflow-wrap: anywhere; }

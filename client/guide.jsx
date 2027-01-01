@@ -19,14 +19,14 @@ function Copy({ text, label }) {
 }
 
 function stepsFor(user, meet) {
-  const waiting = user.pending || user.unverified, id = meet && meet.meet.id, code = id && S.codeFor(id);
+  const id = meet && meet.meet.id, code = id && S.codeFor(id);
   const first = <p>Create your meet first. Then you can do this step.</p>;
   return [
     {
       k: 'create', title: 'Create your meet', done: !!meet,
-      body: waiting ? (
+      body: user.unverified ? (
         <>
-          <p>{user.unverified ? 'Confirm your email first, using the link we sent you.' : 'You can do this once your account is approved.'} While you wait, you can look around the demo.</p>
+          <p>Confirm your email first, using the link we sent you. While you wait, you can look around the demo.</p>
           <div className="gd-acts"><a className="btn btn-outline btn-sm" href={DEMO} target="_blank" rel="noopener">Open the demo<span className="sr-only"> (opens in a new tab)</span></a></div>
         </>
       ) : (

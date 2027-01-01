@@ -13,6 +13,7 @@ import { newMeetCode } from './codes.js';
 import { Mailer } from './mail.js';
 import { Accounts, publicUser } from './accounts.js';
 import { createDemoSite } from './demo-site.js';
+import { findings } from './spam-check.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -31,6 +32,7 @@ function limiter(max, windowMs, message) {
 export async function createServer({ dataDir, demo = false, demoId, temporary = false, mailer = new Mailer() }) {
   const storage = new Storage(dataDir, { temporary });
   const accounts = new Accounts(storage);
+  accounts.endWaiting();
   const meets = storage.loadMeets();
   // Save first, then adopt: nobody is told a mark is in until it is on disk.
   const commit = rec => { storage.saveMeet(rec); meets.set(rec.state.meet.id, rec); };
@@ -67,6 +69,10 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   const signInTries = limiter(20, 10 * 60e3, 'Too many tries. Wait 10 minutes.');
   const signUps = limiter(10, 60 * 60e3, 'Too many new accounts from this network. Try again in an hour.');
 
+  // How many accounts came from this network in the last day, with this one. Addresses stay in memory and are never saved.
+  let joined = [];
+  const nearby = from => { joined = joined.filter(j => Date.now() - j.at < 864e5); return joined.filter(j => j.ip === from).length + 1; };
+
   const mailsFrom = limiter(10, 60 * 60e3, 'Too many emails asked for. Try again in an hour.');
   const mailsTo = limiter(3, 60 * 60e3, 'We already sent a few emails to that address. Check your spam folder, or try again in an hour.');
 
@@ -77,13 +83,19 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   const needScorer = (req, rec) => {
     if (!owns(req, rec) && !accounts.validMeetToken(rec, req.get('x-meet-token'))) throw new OpError('The meet code changed. Enter the new one.', 401);
   };
+  // Accounts that look like spam and that no admin has checked yet. Someone who hasn't confirmed their email can't do anything, so they can wait.
+  const toReview = () => {
+    const theirs = new Map();
+    for (const r of meets.values()) if (r.ownerId) theirs.set(r.ownerId, [...(theirs.get(r.ownerId) || []), r]);
+    return accounts.storage.users().filter(u => !u.admin && !u.banned && !u.unverified)
+      .map(u => ({ id: u.id, why: findings(u, theirs.get(u.id) || []).filter(f => !(u.reviewed || []).includes(f.key)) })).filter(x => x.why.length);
+  };
   const me = u => ({
     user: publicUser(u) || null,
     owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
     demo: demo ? { ...DEMO_LOGIN, ...(demoId && { id: demoId }) } : null, // id: lets a second phone join this visitor's copy
     mail: mailer.on, // confirmation emails and "Forgot password?" are on
-    approval: accounts.needsApproval(), // new directors wait for a site admin
-    ...(u && u.admin && { waiting: accounts.storage.users().filter(x => x.pending && !x.unverified && !x.banned).length }),
+    ...(u && u.admin && { review: toReview().length }),
   });
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
@@ -124,8 +136,9 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.post('/api/signup', async (req, res) => {
     if (demo) throw new OpError('This is a demo, so you can’t make a real account here. Use the demo account.', 403);
     signUps.check(ip(req));
-    const u = await accounts.signUp(req.body || {}, undefined, { unverified: mailer.on });
-    signUps.count(ip(req));
+    const b = req.body || {}, signUp = { nearby: nearby(ip(req)), ...(b.website && { trap: true }) };
+    const u = await accounts.signUp(b, undefined, { unverified: mailer.on, signUp });
+    signUps.count(ip(req)); joined.push({ ip: ip(req), at: Date.now() });
     if (mailer.on) { mailsTo.count(u.email); sendLink('confirm', u); } // not waited for: a mail problem never blocks signing up
     signedIn(res, u);
   });
@@ -175,8 +188,9 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     return {
       users: accounts.storage.users().map(u => ({
         id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, createdAt: u.createdAt,
-        admin: !!u.admin, banned: u.banned || null, pending: !!u.pending, unverified: !!u.unverified, meets: recs.filter(r => r.ownerId === u.id).length,
+        admin: !!u.admin, banned: u.banned || null, unverified: !!u.unverified, meets: recs.filter(r => r.ownerId === u.id).length,
       })).sort((a, b) => b.createdAt - a.createdAt),
+      review: toReview(),
       meets: recs.map(r => ({
         id: r.state.meet.id, name: r.state.meet.name, venue: r.state.meet.venue, date: r.state.meet.date, ownerId: r.ownerId, createdAt: r.createdAt,
         events: r.state.events.length, athletes: r.state.events.reduce((n, e) => n + e.flights.reduce((k, f) => k + f.athletes.length, 0), 0), initials: !!r.state.meet.initials,
@@ -200,6 +214,15 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     log(admin, 'approve', { user: id });
     res.json(adminView());
   });
+  // "Looks fine": only what the admin was shown is settled, so anything found since then still comes up.
+  app.post('/api/admin/reviewed', (req, res) => {
+    const admin = needAdmin(req), { user: id, keys } = req.body || {};
+    accounts.byId(id);
+    const known = (toReview().find(x => x.id === id) || { why: [] }).why.map(f => f.key);
+    accounts.setReviewed(id, known.filter(k => Array.isArray(keys) && keys.includes(k)));
+    log(admin, 'reviewed', { user: id });
+    res.json(adminView());
+  });
   app.post('/api/admin/reset-password', async (req, res) => {
     const admin = needAdmin(req), { user: id } = req.body || {};
     const password = await accounts.resetPassword(id);
@@ -210,7 +233,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     const admin = needAdmin(req), { user: id, meet } = req.body || {};
     const rec = find(meet), to = accounts.byId(id);
     if (to.banned) throw new OpError('That director is banned. Unban them first.');
-    if (to.pending || to.unverified) throw new OpError('Approve that director first.');
+    if (to.unverified) throw new OpError('That director hasn’t confirmed their email yet.');
     if (to.id === rec.ownerId) throw new OpError('That director already has this meet.');
     commit({ ...rec, ownerId: to.id });
     log(admin, 'give-meet', { user: id, meet: rec.state.meet });
@@ -244,7 +267,6 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.post('/api/meets', (req, res) => {
     const u = needUser(req), b = req.body || {};
     if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403);
-    if (u.pending) throw new OpError('Your account is waiting for the site admin to approve it. You can create meets after that.', 403);
     if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
     const from = b.copyFrom == null ? null : find(b.copyFrom);
     if (from && from.ownerId !== u.id) throw new OpError('You can only copy your own meets.', 403);

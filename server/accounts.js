@@ -32,7 +32,7 @@ function profile(p) {
   for (const k of ['section', 'league', 'division']) if (p[k] !== undefined) extra[k] = clean(p[k], 60).replace(/\s+/g, ' ');
   return { school, city, state, ...extra };
 }
-export const publicUser = u => u && { id: u.id, name: u.name, displayName: u.displayName || '', picture: u.picture || null, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, guide: u.guide || null, ...(u.admin && { admin: true }), ...(u.pending && { pending: true }), ...(u.unverified && { unverified: true }) };
+export const publicUser = u => u && { id: u.id, name: u.name, displayName: u.displayName || '', picture: u.picture || null, email: u.email, school: u.school, city: u.city, state: u.state, section: u.section || '', league: u.league || '', division: u.division || '', listId: u.listId || null, guide: u.guide || null, ...(u.admin && { admin: true }), ...(u.unverified && { unverified: true }) };
 
 export class Accounts {
   constructor(storage) { this.storage = storage; }
@@ -55,7 +55,7 @@ export class Accounts {
     return `fel_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? SESSION_DAYS * 86400 : 0}` + (process.env.FLY_APP_NAME ? '; Secure' : '');
   }
 
-  async signUp(p, id = 'u-' + crypto.randomBytes(8).toString('hex'), { unverified = false } = {}) {
+  async signUp(p, id = 'u-' + crypto.randomBytes(8).toString('hex'), { unverified = false, signUp = null } = {}) { // signUp: what spam-check.js looks at
     const name = clean(p.name, 80), email = clean(p.email, 200).toLowerCase();
     if (!name) throw new OpError('Enter your name.');
     const where = profile(p);
@@ -66,7 +66,7 @@ export class Accounts {
     if (taken()) throw new OpError(exists, 409);
     const secret = await hashPassword(p.password);
     if (taken()) throw new OpError(exists, 409); // someone signed up with it while we were hashing
-    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), guide: { done: [], hidden: false }, ...(this.needsApproval() && { pending: true }), ...(unverified && { unverified: true }) };
+    const u = { id, name, email, ...where, ...secret, createdAt: Date.now(), guide: { done: [], hidden: false }, ...(unverified && { unverified: true }), ...(signUp && { signUp }) };
     this.storage.saveUsers([...this.storage.users(), u]);
     return u;
   }
@@ -77,12 +77,17 @@ export class Accounts {
     if (u.banned) throw new OpError('This account has been turned off by the site admin.', 403);
     return u;
   }
-  // New directors wait for a site admin, once there is one to approve them.
-  needsApproval() { return this.storage.users().some(u => u.admin); }
   byId(id) { return this.storage.users().find(u => u.id === id) || (() => { throw new OpError('That account no longer exists.', 404); })(); }
   patch(id, change) { this.storage.saveUsers(this.storage.users().map(u => (u.id === id ? { ...u, ...change } : u))); return this.byId(id); }
-  // Also lets in someone whose confirmation email never arrived: the admin is vouching for them.
-  approve(id) { this.byId(id); this.patch(id, { pending: undefined, unverified: undefined }); }
+  // Lets in someone whose confirmation email never arrived: the admin is vouching for them.
+  approve(id) { this.byId(id); this.patch(id, { unverified: undefined }); }
+  // New directors used to wait for approval. Anyone still waiting when that ended is let in.
+  endWaiting() {
+    const all = this.storage.users();
+    if (all.some(u => u.pending)) this.storage.saveUsers(all.map(({ pending, ...u }) => u)); // eslint-disable-line no-unused-vars
+  }
+  // Remembers which findings an admin has looked at and found fine.
+  setReviewed(id, keys) { const u = this.byId(id); return this.patch(id, { reviewed: [...new Set([...(u.reviewed || []), ...keys])].slice(-200) }); }
 
   // Links sent by email. The signature covers what the link is allowed to change, so nothing needs to be stored:
   // a reset link stops working once the password has changed.

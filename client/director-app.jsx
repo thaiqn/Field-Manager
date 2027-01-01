@@ -57,6 +57,7 @@ function SignIn({ onForgot }) {
   const [email, setEmail] = React.useState('');
   const [pw, setPw] = React.useState('');
   const [show, setShow] = React.useState(false);
+  const [trap, setTrap] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState('');
   const demo = auth.demoLogin();
@@ -65,13 +66,13 @@ function SignIn({ onForgot }) {
     try {
       await how();
       const next = takeAfterLogin(), u = auth.currentUser();
-      if (next && !(u && (u.pending || u.unverified))) location.href = next;
+      if (next && !(u && u.unverified)) location.href = next;
       else window.scrollTo(0, 0);
     } catch (x) { setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
   };
   const submit = e => {
     e.preventDefault();
-    enter(() => (mode === 'signin' ? auth.signIn(email, pw) : auth.signUp({ ...form, email, password: pw })));
+    enter(() => (mode === 'signin' ? auth.signIn(email, pw) : auth.signUp({ ...form, email, password: pw, website: trap })));
   };
   const tab = (id, label) => (
     <button type="button" role="tab" aria-selected={mode === id} className={mode === id ? 'on' : ''} onClick={() => { setMode(id); setErr(''); }}>{label}</button>
@@ -81,6 +82,8 @@ function SignIn({ onForgot }) {
       <div className="otabs" role="tablist" aria-label="Account">{tab('signin', 'Sign in')}{!demo && tab('signup', 'Create account')}</div>
       <h2 className="sr-only" id="dir-auth-title">{mode === 'signin' ? 'Sign in' : 'Create a meet director account'}</h2>
       <form className="dir-form" onSubmit={submit} noValidate>
+        {/* People never see this. Programs that fill in every field do, and the site admin is told. */}
+        {mode === 'signup' && <div className="dir-trap" aria-hidden="true"><label>Leave this empty<input name="website" tabIndex={-1} autoComplete="off" value={trap} onChange={e => setTrap(e.target.value)} /></label></div>}
         {mode === 'signup' && <ProfileFields idBase="dir" form={form} set={patch => setForm(f => ({ ...f, ...patch }))} />}
         <Field id="dir-email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
         <Field
@@ -89,7 +92,6 @@ function SignIn({ onForgot }) {
         >
           <button type="button" className="dir-show" aria-pressed={show} onClick={() => setShow(x => !x)}>{show ? 'Hide' : 'Show'}<span className="sr-only"> password</span></button>
         </Field>
-        {mode === 'signup' && auth.needsApproval() && <p className="form-hint">The person who runs this site approves new accounts before they can create meets.</p>}
         <p className="dlg-err" role="alert">{err}</p>
         <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>
           {busy ? 'One moment…' : mode === 'signin' ? 'Sign in →' : 'Create account →'}
@@ -189,10 +191,10 @@ function Meets({ user }) {
     <section className="dir-card" aria-labelledby="dir-meets-title">
       <div className="dir-card-head">
         <h2 className="dir-h" id="dir-meets-title">Your meets</h2>
-        {!user.pending && !user.unverified && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
+        {!user.unverified && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
       </div>
-      {user.unverified ? <ConfirmEmail user={user} /> : user.pending && <p className="dir-text"><strong>Your account is waiting for approval.</strong> You can create meets once the person who runs this site approves it. This page updates when you reload it.</p>}
-      {!mine.length && !user.pending && !user.unverified && <p className="dir-empty">No meets yet. Create one to get started.</p>}
+      {user.unverified && <ConfirmEmail user={user} />}
+      {!mine.length && !user.unverified && <p className="dir-empty">No meets yet. Create one to get started.</p>}
       <ul className="dir-meets">
         {mine.map(ms => {
           const m = ms.meet, st = meetStatus(ms);
@@ -207,7 +209,7 @@ function Meets({ user }) {
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => go(m.id, 'scoring')}>Scoring</button>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => go(m.id, 'live')}>Live results</button>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => go(m.id, 'display')}>Display</button>
-                {!user.pending && !user.unverified && <a className="btn btn-outline btn-sm" href={'create-meet.html#copy=' + m.id}>Copy<span className="sr-only"> {m.name}</span></a>}
+                {!user.unverified && <a className="btn btn-outline btn-sm" href={'create-meet.html#copy=' + m.id}>Copy<span className="sr-only"> {m.name}</span></a>}
               </div>
             </li>
           );
@@ -448,9 +450,9 @@ function DirectorApp() {
             <h2 className="dir-h" id="dir-admin-title">Site admin</h2>
             <a className="btn btn-outline btn-sm" href="admin.html">Manage directors and meets</a>
           </div>
-          {auth.waiting() > 0 && <p className="dir-text"><strong>{auth.waiting() === 1 ? '1 director is' : auth.waiting() + ' directors are'} waiting for your approval.</strong></p>}
+          {auth.toReview() > 0 && <p className="dir-text"><strong>{auth.toReview() === 1 ? '1 account looks' : auth.toReview() + ' accounts look'} like spam.</strong> Open the admin page to review {auth.toReview() === 1 ? 'it' : 'them'}.</p>}
         </section>
-      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.pending && !user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
+      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
     </div>
   );
 }
