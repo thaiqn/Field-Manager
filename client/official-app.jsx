@@ -16,13 +16,13 @@ import { SetupGuide } from './guide.jsx';
 import { hytek } from './hytek-export.js';
 import {
   SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, useMeetState, useUnits, AppTop, ThemeToggle, SegUnits, Chips, readableOn, TEAM_BG, teamColor, TeamFlag, eventFlights, finalsFlight,
-  HorizBoard, VertBoard, flightStatus, eventStatus, horizQueue, athleteById,
+  HorizBoard, VertBoard, triesText, flightStatus, eventStatus, horizQueue, athleteById,
 } from './shared-ui.jsx';
 
 // ── Horizontal entry pad ────────────────────────────────────────
 // Typical mark = 2 taps: inches, then Save (feet is pre-picked from the athlete's best/seed).
 const FRACS = [[0, '0'], [0.25, '¼'], [0.5, '½'], [0.75, '¾']];
-function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
+function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved, onCancel }) {
   const athlete = athleteById(flight, target.athleteId);
   const existing = (flight.marks[target.athleteId] || [])[target.round];
 
@@ -142,6 +142,7 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
             Clear this attempt ({existing.t === 'mark' ? M.fmtMark(existing.v, units) : existing.t})
           </button>
         )}
+        {onCancel && <button type="button" className="pad-btn pad-btn-clear" onClick={onCancel}>Cancel and go back</button>}
       </div>
     </div>
   );
@@ -150,11 +151,11 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
 // Undo toast shown after each save.
 function UndoToast({ saved, units, onUndo, onDone }) {
   React.useEffect(() => { const t = setTimeout(onDone, 8000); return () => clearTimeout(t); }, [saved]);
-  const e = saved.entry;
-  const what = !e ? 'Cleared' : e.t === 'foul' ? 'Foul' : e.t === 'pass' ? 'Pass' : M.fmtMark(e.v, units) + (e.w != null ? ', wind ' + M.fmtWind(e.w) : '');
+  const e = saved.entry, bar = saved.heightIdx !== undefined;
+  const what = bar ? (saved.next === 'P' ? 'Pass' : saved.next || 'No result') : !e ? 'Cleared' : e.t === 'foul' ? 'Foul' : e.t === 'pass' ? 'Pass' : M.fmtMark(e.v, units) + (e.w != null ? ', wind ' + M.fmtWind(e.w) : '');
   return (
     <div className="undo-toast" role="status">
-      <span>Saved <strong>{what}</strong> · {saved.name}, att. {saved.round + 1}</span>
+      <span>Saved <strong>{what}</strong> · {saved.name}, {bar ? M.fmtHeight(saved.height, units) : 'att. ' + (saved.round + 1)}</span>
       <button type="button" onClick={onUndo}>Undo</button>
     </div>
   );
@@ -244,6 +245,38 @@ function EntryPadVert({ units, event, flight }) {
           </button>
         )}
         <div className="pad-note">Three consecutive misses eliminates automatically</div>
+      </div>
+    </div>
+  );
+}
+
+// Fixes what was entered at one height, for anyone in the flight, whether or not they are still jumping.
+const BAR_RESULTS = [['O', 'Cleared 1st'], ['XO', 'Cleared 2nd'], ['XXO', 'Cleared 3rd'], ['P', 'Pass'], ['X', '1 miss'], ['XX', '2 misses'], ['XXX', '3 misses']];
+function FixBarPad({ units, event, flight, target, onSaved, onCancel }) {
+  const { athleteId, heightIdx } = target, athlete = athleteById(flight, athleteId);
+  const rec = flight.attempts[athleteId] || {}, prev = rec[heightIdx] || '', height = flight.heights[heightIdx];
+  const later = Object.keys(rec).some(i => +i > heightIdx && rec[i]);
+  const save = next => {
+    if (next === prev) onCancel();
+    else if (S.vertCorrect(event.id, flight.id, athleteId, heightIdx, prev, next)) onSaved({ athleteId, heightIdx, height, prev, next, name: athlete.name });
+  };
+  return (
+    <div className="pad">
+      <div className="pad-now">
+        <div className="pad-now-eyebrow">Correcting · Bar at {M.fmtHeight(height, units)}</div>
+        <div className="pad-now-name">{athlete.name}</div>
+        <div className="pad-now-sub">{athlete.team}{athlete.bib !== '—' && ' · #' + athlete.bib} · now: {triesText(prev)}</div>
+      </div>
+      <div className="pad-body">
+        <div className="pad-group-label">What happened at this height?</div>
+        <div className="fb-opts" role="group" aria-label={'Result at ' + M.fmtHeight(height, units)}>
+          {BAR_RESULTS.map(([v, label]) => (
+            <button key={v} type="button" className={'pad-key' + (v === prev ? ' on' : '')} aria-pressed={v === prev} onClick={() => save(v)}>{v === 'P' ? '—' : v}<small>{label}</small></button>
+          ))}
+        </div>
+        {later && <div className="pad-note">{athlete.name} also has results at higher bars. Check that those are still right.</div>}
+        {prev && <button type="button" className="pad-btn pad-btn-clear" onClick={() => save('')}>Clear this height</button>}
+        <button type="button" className="pad-btn pad-btn-clear" onClick={onCancel}>Cancel and go back</button>
       </div>
     </div>
   );
@@ -708,7 +741,14 @@ function OfficialApp() {
   const [flightId, setFlightId] = React.useState(() => hashParams().get('flight')); // null = follow the live flight
   const flights = event ? eventFlights(event) : [];
   const flight = event && (flights.find(f => f.id === flightId) || flights.find(f => flightStatus(f) === 'live') || event.flights[0]);
-  const [override, setOverride] = React.useState(null); // {athleteId, round} cell correction
+  const [picked, setOverride] = React.useState(null); // the cell being corrected: { fid, athleteId, round } or { fid, athleteId, heightIdx }
+  const override = picked && flight && picked.fid === flight.id && athleteById(flight, picked.athleteId) ? picked : null;
+  const pad = React.useRef(null);
+  React.useEffect(() => { // the table can be long, so bring the pad back into view
+    if (!override || !pad.current) return;
+    pad.current.focus({ preventScroll: true });
+    if (pad.current.getBoundingClientRect().top < 0) pad.current.scrollIntoView();
+  }, [picked]);
   const [saved, setSaved] = React.useState(null); // last save, for Undo
 
   React.useEffect(() => { // keep flight selection valid when switching events
@@ -749,6 +789,8 @@ function OfficialApp() {
 
   const queue = flight.type === 'horizontal' ? horizQueue(flight) : [];
   const target = flight.type === 'horizontal' ? (override || queue[0] || null) : null;
+  const stop = () => setOverride(null);
+  const onSaved = info => { stop(); setSaved({ eid: event.id, fid: flight.id, key: Date.now(), ...info }); };
 
   return (
     <div>
@@ -798,11 +840,11 @@ function OfficialApp() {
 
         {tab === 'score' && flight.type === 'horizontal' && (
           <React.Fragment>
-            {target ? (
+            <div className="pad-spot" ref={pad} tabIndex={-1}>{target ? (
               <EntryPadHoriz
                 units={units} event={event} flight={flight} target={target}
                 nextAthlete={(() => { const q = queue.find(x => x.athleteId !== target.athleteId); return q ? athleteById(flight, q.athleteId) : null; })()}
-                onSaved={info => { setOverride(null); setSaved(Object.assign({ eid: event.id, fid: flight.id, key: Date.now() }, info)); }}
+                onSaved={onSaved} onCancel={override && stop}
               />
             ) : (
               flight.athletes.length ? (
@@ -819,12 +861,13 @@ function OfficialApp() {
               ) : (
                 <div className="pad"><div className="empty-note"><span className="mono">No athletes yet</span>Add this flight’s roster in <button type="button" className="link-btn" onClick={() => setTab('setup')}>Setup</button> to start scoring.</div></div>
               )
-            )}
+            )}</div>
             <div className="sheet">
+              {flight.athletes.length > 0 && <p className="fix-note">To fix or change a mark, tap it in the table.</p>}
               <HorizBoard
                 event={event} flight={flight} units={units} showHero={false}
                 lastChange={state.lastChange} interactive selected={target}
-                onSelect={(athleteId, round) => setOverride({ athleteId, round })}
+                onSelect={(athleteId, round) => setOverride({ fid: flight.id, athleteId, round })}
               />
             </div>
           </React.Fragment>
@@ -832,9 +875,15 @@ function OfficialApp() {
 
         {tab === 'score' && flight.type === 'vertical' && (
           <React.Fragment>
-            <EntryPadVert units={units} event={event} flight={flight} />
+            <div className="pad-spot" ref={pad} tabIndex={-1}>{override
+              ? <FixBarPad key={override.athleteId + '-' + override.heightIdx} units={units} event={event} flight={flight} target={override} onSaved={onSaved} onCancel={stop} />
+              : <EntryPadVert units={units} event={event} flight={flight} />}</div>
             <div className="sheet">
-              <VertBoard event={event} flight={flight} units={units} lastChange={state.lastChange} showHero={false} />
+              {flight.athletes.length > 0 && <p className="fix-note">To fix or change a result at any height, tap it in the table.</p>}
+              <VertBoard
+                event={event} flight={flight} units={units} lastChange={state.lastChange} showHero={false} interactive selected={override}
+                onSelect={(athleteId, heightIdx) => setOverride({ fid: flight.id, athleteId, heightIdx })}
+              />
             </div>
           </React.Fragment>
         )}
@@ -844,8 +893,11 @@ function OfficialApp() {
             key={saved.key} saved={saved} units={units}
             onDone={() => setSaved(null)}
             onUndo={() => {
-              S.recordMark(saved.eid, saved.fid, saved.athleteId, saved.round, saved.prev);
-              if (saved.eid === event.id && saved.fid === flight.id) setOverride({ athleteId: saved.athleteId, round: saved.round });
+              if (saved.heightIdx !== undefined) S.vertCorrect(saved.eid, saved.fid, saved.athleteId, saved.heightIdx, saved.next, saved.prev);
+              else {
+                S.recordMark(saved.eid, saved.fid, saved.athleteId, saved.round, saved.prev);
+                setOverride({ fid: saved.fid, athleteId: saved.athleteId, round: saved.round });
+              }
               setSaved(null);
             }}
           />

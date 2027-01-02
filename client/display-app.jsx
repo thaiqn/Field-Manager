@@ -127,10 +127,10 @@ function HorizDisplay({ event, flight, units, lastChange }) {
   const { athlete: hero, round } = now, heroBadges = now.row ? M.rowBadges(now.row, event.recordM) : [];
   return (
     <div className="dsp-main">
-      <section className={'dsp-now' + (just ? ' is-justin' : '')} aria-label={just ? 'Just in' : 'Up now'} key={just ? just.ts : 'now'}>
+      <section className={'dsp-now' + (just ? ' is-justin' : '')} aria-label={!just ? 'Up now' : just.corrected ? 'Corrected' : 'Just in'} key={just ? just.ts : 'now'}>
         <div className="dsp-now-top">
           {just
-            ? <JustInLabel>Attempt {round + 1} of {flight.rounds}</JustInLabel>
+            ? <JustInLabel hold={just}>Attempt {round + 1} of {flight.rounds}</JustInLabel>
             : <span>Up Now · Attempt {round + 1} of {flight.rounds}</span>}
           <span>{now.note}</span>
         </div>
@@ -191,10 +191,10 @@ function VertDisplay({ event, flight, units, lastChange }) {
   const tries = triesAt(hero.id, hIdx);
   return (
     <div className="dsp-main">
-      <section className={'dsp-now' + (just ? ' is-justin' : '')} aria-label={just ? 'Just in' : 'Up now'} key={just ? just.ts : 'now'}>
+      <section className={'dsp-now' + (just ? ' is-justin' : '')} aria-label={!just ? 'Up now' : just.corrected ? 'Corrected' : 'Just in'} key={just ? just.ts : 'now'}>
         <div className="dsp-now-top">
           {just
-            ? <JustInLabel>Attempt {tries.length || 1} of 3 at {bar}</JustInLabel>
+            ? <JustInLabel hold={just}>Attempt {tries.length || 1} of 3 at {bar}</JustInLabel>
             : <span>Up Now · Attempt {q[0].attempt} of 3{fa ? ' · 5-alive' : ''}</span>}
           <span>{heroRow && heroRow.best != null ? 'Cleared ' + M.fmtHeight(heroRow.best, units) + ' · ' + ordinal(heroRow.place) : 'No height cleared yet'}</span>
         </div>

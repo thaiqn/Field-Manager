@@ -377,10 +377,10 @@ function useJustIn(flight, lastChange) {
     const left = LINGER_MS - (Date.now() - lastChange.ts);
     if (left > 0 && lastChange.type === 'mark') {
       const entry = (flight.marks[lastChange.athleteId] || [])[lastChange.round];
-      if (entry) hold = { kind: 'mark', athleteId: lastChange.athleteId, round: lastChange.round, entry, ts: lastChange.ts, left };
+      if (entry) hold = { kind: 'mark', athleteId: lastChange.athleteId, round: lastChange.round, entry, corrected: lastChange.corrected, ts: lastChange.ts, left };
     } else if (left > 0 && lastChange.type === 'vert') {
       const tries = ((flight.attempts || {})[lastChange.athleteId] || {})[lastChange.heightIdx] || '';
-      if (tries) hold = { kind: 'vert', athleteId: lastChange.athleteId, heightIdx: lastChange.heightIdx, tries, result: tries.slice(-1), ts: lastChange.ts, left };
+      if (tries) hold = { kind: 'vert', athleteId: lastChange.athleteId, heightIdx: lastChange.heightIdx, tries, result: tries.slice(-1), corrected: lastChange.corrected, ts: lastChange.ts, left };
     }
   }
   React.useEffect(() => {
@@ -414,8 +414,8 @@ function horizNow(flight, queue, ranked, just, units) {
     markClass: just ? ' justin-mark is-' + just.entry.t : '',
   };
 }
-function JustInLabel({ children }) {
-  return <span className="justin-k"><span className="justin-dot" aria-hidden="true" />Just in · {children}</span>;
+function JustInLabel({ hold, children }) {
+  return <span className="justin-k"><span className="justin-dot" aria-hidden="true" />{hold.corrected ? 'Corrected' : 'Just in'} · {children}</span>;
 }
 // One athlete's attempts in a distance event. nowRound: the one being taken. justIdx: the one just saved.
 function AttemptCells({ flight, athleteId, units, nowRound, justIdx }) {
@@ -424,6 +424,13 @@ function AttemptCells({ flight, athleteId, units, nowRound, justIdx }) {
     const x = attInfo(marks[i], i, best, units, i === nowRound);
     return <span key={i} className={x.cls + (flight.finals && i < 3 ? ' va-att-prelim' : '') + (i === justIdx ? ' justin-cell' : '')}><AttText x={x} /></span>;
   });
+}
+// What 'XO' and the like mean at one height.
+function triesText(s) {
+  if (!s) return 'no attempts';
+  if (s === 'P') return 'passed';
+  const n = s.replace('O', '').length, misses = n + (n === 1 ? ' miss' : ' misses');
+  return !s.endsWith('O') ? misses : n ? 'cleared after ' + misses : 'cleared on the first try';
 }
 // One athlete's three tries at a height.
 function TryCells({ tries, live, justIdx }) {
@@ -444,7 +451,7 @@ function HeroCard({ flight, units, queue, ranked, just }) {
     <div className={'vc-hero-wrap' + (just ? ' is-justin' : '')} key={just ? just.ts : 'now'}>
       <div className="vc-hero">
         <div className="vc-hero-top">
-          {just ? <JustInLabel>Attempt {round + 1} of {flight.rounds}</JustInLabel> : <span>Up Now · Attempt {round + 1} of {flight.rounds}</span>}
+          {just ? <JustInLabel hold={just}>Attempt {round + 1} of {flight.rounds}</JustInLabel> : <span>Up Now · Attempt {round + 1} of {flight.rounds}</span>}
           <span>{now.note}</span>
         </div>
         <div className="vc-hero-row">
@@ -742,7 +749,7 @@ function FiveAliveStrip({ flight, fa, units }) {
   );
 }
 
-function VertBoard({ star, event, flight, units, lastChange, showHero, view: viewProp, onView }) {
+function VertBoard({ star, event, flight, units, lastChange, showHero, interactive, selected, onSelect, view: viewProp, onView }) {
   const ranked = M.rankVertical(flight.athletes, flight.heights, flight.attempts);
   const [view, setView] = useBoardView(viewProp, onView);
   const rosterIdx = id => flight.athletes.findIndex(a => a.id === id);
@@ -808,7 +815,7 @@ function VertBoard({ star, event, flight, units, lastChange, showHero, view: vie
             <div className="vc-hero">
               <div className="vc-hero-top">
                 {vHold
-                  ? <JustInLabel>Attempt {tries.length || 1} of 3 at {barTxt}</JustInLabel>
+                  ? <JustInLabel hold={vHold}>Attempt {tries.length || 1} of 3 at {barTxt}</JustInLabel>
                   : <span>Up Now · Attempt {nowQ ? nowQ.attempt : tries.length + 1} of 3</span>}
                 <span>{heroRow && heroRow.best != null ? 'Cleared ' + M.fmtHeight(heroRow.best, units) + (vHold ? ' · ' + ordinal(heroRow.place) : '') : 'No height cleared yet'}</span>
               </div>
@@ -879,6 +886,15 @@ function VertBoard({ star, event, flight, units, lastChange, showHero, view: vie
                 if (nextUp && nextUp.athleteId === a.id && i === cur) cls += ' is-active';
                 if (r.out) cls += ' hj-row-out';
                 const changed = fresh && lastChange.athleteId === a.id && lastChange.heightIdx === i;
+                if (interactive && (i <= cur || s)) {
+                  const sel = selected && selected.athleteId === a.id && selected.heightIdx === i;
+                  return (
+                    <button
+                      key={i + (changed ? '-' + lastChange.rev : '')} type="button" className={cls + ' tappable' + (changed ? ' just-changed' : '') + (sel ? ' sel' : '')}
+                      aria-label={a.name + ', ' + M.fmtHeight(h, units) + ': ' + triesText(s)} onClick={() => onSelect(a.id, i)}
+                    >{s === 'P' ? '—' : s}</button>
+                  );
+                }
                 return (
                   <div key={i + (changed ? '-' + lastChange.rev : '')} className={cls + (changed ? ' just-changed' : '')}>
                     {s === 'P' ? '—' : s}
@@ -904,5 +920,5 @@ export {
   useMeetState, useUnits, flightStatus, eventStatus, horizQueue, athleteById,
   SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, DirectorLink, Face, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
   AppTop, PageTop, ThemeToggle, SegUnits, Chips, Badges, HorizBoard, VertBoard,
-  useJustIn, JustInBar, JustInLabel, justInWhat, horizNow, AttemptCells, TryCells, finalsFlight, eventFlights, teamColor, TeamName, TeamFlag, readableOn, TEAM_BG, upcomingAthletes, combineFlights, canCombine, ordinal,
+  useJustIn, JustInBar, JustInLabel, justInWhat, horizNow, triesText, AttemptCells, TryCells, finalsFlight, eventFlights, teamColor, TeamName, TeamFlag, readableOn, TEAM_BG, upcomingAthletes, combineFlights, canCombine, ordinal,
 };

@@ -885,3 +885,26 @@ test('the home page ticker shows live meets, or else what is coming up and the l
   assert.deepEqual(tickerMeets([...rest, meet('on', '2027-01-01', 'live', 'final')], now), { live: true, chips: [{ id: 'on', name: 'on', note: '' }] });
   assert.deepEqual(tickerMeets([], now), { live: false, chips: [] });
 });
+
+test('earlier results can be fixed, and scoreboards call it a correction', () => {
+  let s = blankMeet('m-fix', { name: 'Fix' });
+  const op = (name, args) => { s = applyOp(s, { name, args }, 1); return s.lastChange; };
+  op('addEvent', { id: 'e-fixhj', flightId: 'f-fixhj', name: 'Girls High Jump', kind: 'vertical' });
+  op('addAthlete', { eid: 'e-fixhj', fid: 'f-fixhj', id: 'a-fixhj', name: 'Ana Lee', team: 'MHS', seedM: 1.5 });
+  const bar = (heightIdx, prev, next) => op('setBarAttempt', { eid: 'e-fixhj', fid: 'f-fixhj', athleteId: 'a-fixhj', heightIdx, prev, next }).corrected;
+  assert.equal(bar(0, '', 'X'), false);
+  assert.equal(bar(0, 'X', 'XO'), false);
+  op('setBar', { eid: 'e-fixhj', fid: 'f-fixhj', heightIdx: 1 });
+  assert.equal(bar(1, '', 'O'), false);
+  assert.equal(bar(0, 'XO', 'O'), true);
+  assert.throws(() => bar(0, 'XO', 'X'), /already changed/);
+  assert.deepEqual(s.events[0].flights[0].attempts['a-fixhj'], { 0: 'O', 1: 'O' });
+
+  op('addEvent', { id: 'e-fixsp', flightId: 'f-fixsp', name: 'Girls Long Jump', kind: 'horizontal', format: 'open4' });
+  op('addAthlete', { eid: 'e-fixsp', fid: 'f-fixsp', id: 'a-fixsp', name: 'Ana Lee', team: 'MHS', seedM: 1.5 });
+  const mark = (round, entry) => op('recordMark', { eid: 'e-fixsp', fid: 'f-fixsp', athleteId: 'a-fixsp', round, entry }).corrected;
+  assert.equal(mark(0, { t: 'mark', v: 5 }), false);
+  assert.equal(mark(1, { t: 'foul' }), false);
+  assert.equal(mark(0, { t: 'mark', v: 5, w: 1.2 }), false);
+  assert.equal(mark(0, { t: 'mark', v: 5.1 }), true);
+});

@@ -216,6 +216,8 @@ export const store = {
     const f = store.findFlight(eid, fid), h = f.curHeightIdx, prev = (f.attempts[athleteId] || {})[h] || '';
     return !!prev && send('setBarAttempt', { eid, fid, athleteId, heightIdx: h, prev, next: prev.slice(0, -1) });
   },
+  // Replaces everything at one height. prev: what the official saw there.
+  vertCorrect: (eid, fid, athleteId, heightIdx, prev, next) => send('setBarAttempt', { eid, fid, athleteId, heightIdx, prev, next }),
   setBar: (eid, fid, heightIdx) => send('setBar', { eid, fid, heightIdx }),
   addHeight: (eid, fid, meters) => send('addHeight', { eid, fid, meters }),
 

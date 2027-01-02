@@ -59,7 +59,7 @@ function stepsFor(user, meet) {
           <ul>
             <li><strong>Jumps and throws:</strong> tap the feet and inches, then Save. Or tap Foul or Pass.</li>
             <li><strong>High jump and pole vault:</strong> tap Clear, Miss or Pass. Use + to raise the bar.</li>
-            <li><strong>Made a mistake?</strong> In jumps and throws, tap Undo, or tap any attempt in the table to fix it. At the bar, pick the athlete and tap Undo last.</li>
+            <li><strong>Made a mistake?</strong> Tap Undo, or tap any attempt in the table to fix it. At the bar, earlier heights work too.</li>
           </ul>
           <div className="gd-acts"><a className="btn btn-primary btn-sm" href={DEMO} target="_blank" rel="noopener">Open the demo<span className="sr-only"> (opens in a new tab)</span></a></div>
         </>

@@ -130,7 +130,9 @@ function entry(e) {
 function setAttempt(marksById, athleteId, i, e) {
   const arr = marksById[athleteId] || (marksById[athleteId] = []);
   while (arr.length < i) arr.push(null);
+  const old = arr[i];
   arr[i] = e;
+  return !!old && !!e && (old.t !== e.t || old.v !== e.v); // replaced a different result. Adding the wind later doesn't count
 }
 
 // Each op changes `s` in place and returns details used to highlight the change.
@@ -143,14 +145,12 @@ const ops = {
     if (a.fid === ev.id + '-finals') {
       if (ev.format !== 'final3' || !ev.finals.athleteIds || !ev.finals.athleteIds.includes(a.athleteId)) bad('That athlete is not in the Finals', 409);
       int(a.round, 0, 5, 'Attempt');
-      if (a.round >= PRELIMS) { setAttempt(ev.finals.marks, a.athleteId, a.round - PRELIMS, e); return done; }
+      if (a.round >= PRELIMS) return { ...done, corrected: setAttempt(ev.finals.marks, a.athleteId, a.round - PRELIMS, e) };
       const own = ev.flights.find(f => f.athletes.some(x => x.id === a.athleteId)) || bad('That athlete is no longer in this event', 404);
-      setAttempt(own.marks, a.athleteId, a.round, e);
-      return done;
+      return { ...done, corrected: setAttempt(own.marks, a.athleteId, a.round, e) };
     }
     const f = flight(s, a, 'horizontal'); athlete(f, a.athleteId);
-    setAttempt(f.marks, a.athleteId, int(a.round, 0, f.rounds - 1, 'Attempt'), e);
-    return done;
+    return { ...done, corrected: setAttempt(f.marks, a.athleteId, int(a.round, 0, f.rounds - 1, 'Attempt'), e) };
   },
   // `prev` is what the official saw. If someone else scored the same jump first, refuse instead of doubling it.
   setBarAttempt(s, a) {
@@ -160,7 +160,7 @@ const ops = {
     const rec = f.attempts[a.athleteId] || (f.attempts[a.athleteId] = {});
     if ((rec[a.heightIdx] || '') !== a.prev) bad('Another official already changed this attempt', 409);
     if (a.next) rec[a.heightIdx] = a.next; else delete rec[a.heightIdx];
-    return { type: 'vert', eid: a.eid, fid: a.fid, athleteId: a.athleteId, heightIdx: a.heightIdx };
+    return { type: 'vert', eid: a.eid, fid: a.fid, athleteId: a.athleteId, heightIdx: a.heightIdx, corrected: a.heightIdx !== f.curHeightIdx || !a.next.startsWith(a.prev) };
   },
   setBar(s, a) {
     const f = flight(s, a, 'vertical');
