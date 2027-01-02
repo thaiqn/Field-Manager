@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,18 +18,24 @@ import { eventResults, pointsFor, teamPoints, fmtPoints } from '../shared/result
 import { hasWind } from '../shared/events.js';
 import { marks as M } from '../shared/marks.js';
 import { hytek } from '../client/hytek-export.js';
-import { findings } from '../server/spam-check.js';
+import { findings, schoolEmail } from '../server/spam-check.js';
 import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
 let n = 0;
 // Everything saved on disk, as one string.
 const allData = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => fs.readFileSync(path.join(f.parentPath, f.name), 'utf8')).join('\n');
+// What a browser does when someone ticks "I'm not a robot".
+async function solve(url) {
+  const { salt, goal, sig, most } = await (await fetch(url + '/api/captcha')).json();
+  for (let n = 0; n < most; n++) if (crypto.createHash('sha256').update(salt + '.' + n).digest('hex') === goal) return { salt, goal, sig, n };
+}
 async function start(dataDir = dir(), opts = {}) {
   const s = await createServer({ dataDir, ...opts });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = 'http://127.0.0.1:' + s.address().port;
   const call = async (p, body, headers = {}) => {
+    if (p === '/signup' && !('captcha' in body)) body = { ...body, captcha: await solve(url) };
     const r = await fetch(url + '/api' + p, body === undefined ? { headers } : { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
     return { status: r.status, body: await r.json(), cookie: (r.headers.get('set-cookie') || '').split(';')[0] };
   };
@@ -291,40 +298,121 @@ test('spam check: points out odd accounts, leaves real names alone', () => {
   assert.deepEqual(keys({}, [meet('m1', 'Buy at shop.xyz', 1)]), ['meet']);
 });
 
-test('accounts that look like spam come up for review once, and again only for something new', async () => {
-  const a = await start(), boss = await a.signUp('boss@example.com');
+const coach = (email, more) => ({ name: 'Pat Lee', email, password: 'long-enough', school: 'Test High', city: 'Town', state: 'CA', ...more });
+async function withBoss(opts) {
+  const a = await start(undefined, opts), boss = await a.signUp('boss@example.com');
   execFileSync(process.execPath, ['server/make-admin.js', 'boss@example.com'], { env: { ...process.env, DATA_DIR: a.dataDir }, stdio: 'pipe' });
-  const fine = await a.signUp('fine@example.com');
-  const bot = { cookie: (await a.call('/signup', { name: 'Test Coach', email: 'bot@example.com', password: 'long-enough', school: 'Test High', city: 'Town', state: 'CA', website: 'x' })).cookie };
-  const review = async () => (await a.call('/admin', undefined, boss)).body.review;
-  const [found] = await review();
-  assert.deepEqual([(await review()).length, found.why.map(f => f.key)], [1, ['trap']]);
-  assert.equal((await a.call('/me', undefined, boss)).body.review, 1);
-  const own = await a.call('/me', undefined, bot);
-  assert.ok(!/trap|signUp|review/.test(JSON.stringify(own.body))); // they aren't told
-  const made = await a.call('/meets', MEET, bot);
-  assert.equal(made.status, 200); // and they aren't blocked
-  // Something new turns up while the admin is still looking at the first list: it isn't settled with it.
-  await a.op(made.body.id, 'updateMeet', { name: 'Free casino', venue: 'x', date: '' }, bot);
-  await a.call('/admin/reviewed', { user: found.id, keys: ['trap', 'made-up'] }, boss);
-  assert.deepEqual((await review()).map(x => x.why.length), [1]);
-  await a.call('/admin/reviewed', { user: found.id, keys: (await review())[0].why.map(f => f.key) }, boss);
-  assert.deepEqual(await review(), []);
-  await a.op(made.body.id, 'updateMeet', { name: 'See spam.xyz', venue: 'x', date: '' }, bot);
-  assert.equal((await review()).length, 1);
-  await a.call('/admin/ban', { user: found.id, on: true }, boss);
-  assert.deepEqual(await review(), []);
-  // The fourth account from one network in a day is pointed out. No address is saved.
-  await a.signUp('five@example.com');
-  assert.deepEqual((await review()).map(x => x.why[0].key), ['network']);
-  const file = path.join(a.dataDir, 'users.json');
-  assert.ok(!fs.readFileSync(file, 'utf8').includes('127.0.0.1'));
-  // Someone left waiting by an earlier version is let in.
+  const admin = async () => (await a.call('/admin', undefined, boss)).body, act = (p, b) => a.call('/admin/' + p, b, boss);
+  return { a, boss, admin, act, find: async email => (await admin()).users.find(u => u.email === email) };
+}
+
+test('school and district emails are recognized, lookalikes are not', () => {
+  for (const d of ['stanford.edu', 'musd.org', 'fuhsd.org', 'sjusd.org', 'staff.sfusd.k12.ca.us', 'sanleandro.k12.ca.us', 'seattleschools.org', 'austinisd.org', 'sduhsd.net']) assert.ok(schoolEmail('a@' + d), d);
+  for (const d of ['gmail.com', 'tradeusd.com', 'stanford.edu.co', 'myk12.ca', 'k12.ca.us.evil.com', 'bcp.org']) assert.ok(!schoolEmail('a@' + d), d);
+  assert.ok(schoolEmail('a@staff.bcp.org', ['bcp.org']) && !schoolEmail('a@notbcp.org', ['bcp.org']));
+});
+
+test('sign-up needs a captcha answer that works once', async () => {
+  const a = await start(), go = (email, captcha, more) => a.call('/signup', coach(email, { captcha, ...more }));
+  assert.equal((await go('a@example.com', null)).status, 428);
+  const answer = await solve(a.url);
+  assert.equal((await go('a@example.com', { ...answer, n: answer.n + 1 })).status, 428);
+  assert.equal((await go('a@example.com', { ...answer, salt: '00.9999999999999' })).status, 428);
+  assert.equal((await go('a@example.com', answer, { password: 'short' })).status, 400); // a typo doesn't use it up
+  assert.equal((await go('a@example.com', answer)).status, 200);
+  assert.equal((await go('b@example.com', answer)).status, 428);
   await a.stop();
-  fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(u => (u.email === 'fine@example.com' ? { ...u, pending: true } : u))));
+});
+
+test('spam is banned automatically; the person can appeal once and an admin can unban', async () => {
+  const { a, boss, admin, act, find } = await withBoss();
+  const bot = await a.call('/signup', coach('bot@example.com', { website: 'x' })), who = { cookie: bot.cookie };
+  assert.deepEqual([bot.status, bot.body.banned], [403, { auto: true, appeal: 'open' }]);
+  assert.ok(!/trap|hidden/.test(JSON.stringify(bot.body))); // not told what gave it away
+  // The cookie is only good for the message and the appeal.
+  const mine = (await a.call('/me', undefined, who)).body;
+  assert.deepEqual([mine.user, mine.owned, mine.banned.appeal], [null, [], 'open']);
+  for (const [p, b] of [['/meets', MEET], ['/profile', coach('x')], ['/picture', { image: null }], ['/account/password', {}]]) assert.equal((await a.call(p, b, who)).status, 403, p);
+  assert.equal((await a.call('/appeal', { text: 'Hello there, I coach' })).status, 401);
+  assert.equal((await a.call('/appeal', { text: 'hi' }, who)).status, 400);
+  assert.equal((await a.call('/appeal', { text: 'I coach jumps at Test High.' }, who)).body.banned.appeal, 'sent');
+  assert.equal((await a.call('/appeal', { text: 'I coach jumps at Test High.' }, who)).status, 409);
+  let u = await find('bot@example.com');
+  assert.deepEqual([u.appeal.text, u.why.length, (await a.call('/me', undefined, boss)).body.review], ['I coach jumps at Test High.', 1, 1]);
+  await act('decline-appeal', { user: u.id });
+  const signIn = () => a.call('/signin', { email: 'bot@example.com', password: 'long-enough' });
+  const again = await signIn();
+  assert.deepEqual([again.status, again.body.banned.appeal], [403, 'declined']);
+  assert.equal((await a.call('/signin', { email: 'bot@example.com', password: 'wrong-one' })).body.banned, undefined);
+  await act('ban', { user: u.id, on: false });
+  assert.equal((await signIn()).status, 200);
+  assert.equal((await a.call('/meets', MEET, who)).status, 200); // what was found before is settled
+  assert.ok(!('appeal' in (await find('bot@example.com'))));
+  // Something new bans again, with a new appeal.
+  assert.equal((await a.call('/profile', coach('', { name: 'Free casino' }), who)).body.banned.appeal, 'open');
+  assert.equal((await admin()).log[0].by, 'The spam check');
+  await a.stop();
+});
+
+test('meets: links ban the director who typed them, not one whose officials did; meets with marks keep their code', async () => {
+  const { a, find, admin } = await withBoss(), dir = { cookie: (await a.call('/signup', coach('d@example.com'))).cookie };
+  const m = (await a.call('/meets', MEET, dir)).body, empty = (await a.call('/meets', MEET, dir)).body;
+  const ev = (await a.call('/meets/' + m.id)).body.events[0], at = { eid: ev.id, fid: ev.flights[0].id };
+  const official = { 'x-meet-token': (await a.call('/unlock', { code: m.code })).body.token };
+  const typed = await a.op(m.id, 'addAthlete', { ...at, id: 'a-athlete1', name: 'Go to spam.xyz', team: 'MHS', bib: '1', seedM: 12 }, official);
+  assert.equal(typed.status, 200, JSON.stringify(typed.body));
+  assert.ok(!(await find('d@example.com')).banned);
+  assert.equal((await admin()).review.length, 1);
+  await a.op(m.id, 'recordMark', { ...at, athleteId: 'a-athlete1', round: 0, entry: { t: 'mark', v: 9 } }, official);
+  assert.ok(!(await find('d@example.com')).banned); // the director's own later changes aren't blamed for it either
+  await a.op(empty.id, 'updateMeet', { name: 'Win at www.spam.test', venue: 'x', date: '' }, dir);
+  assert.ok((await find('d@example.com')).banned);
+  assert.equal((await a.call('/unlock', { code: m.code })).status, 200);
+  assert.equal((await a.call('/unlock', { code: empty.code })).status, 404);
+  assert.deepEqual((await a.call('/meets')).body.map(x => x.meet.id), [m.id]);
+  await a.stop();
+});
+
+test('the demo never bans anyone', async () => {
+  const a = await start(undefined, { demo: true }), { email, password } = (await a.call('/me')).body.demo;
+  const who = { cookie: (await a.call('/signin', { email, password })).cookie };
+  assert.equal((await a.op('demo', 'updateMeet', { name: 'Casino at www.spam.test', venue: 'x', date: '' }, who)).status, 200);
+  for (let i = 0; i < 9; i++) assert.equal((await a.call('/meets', MEET, who)).status, 200);
+  assert.ok((await a.call('/me', undefined, who)).body.user);
+  await a.stop();
+});
+
+test('limits: the fourth account from a network and the eighth meet in a day; school emails are only flagged', async () => {
+  const { a, find, admin, act } = await withBoss(), join = async (email, more) => a.call('/signup', coach(email, more));
+  for (const e of ['s1@musd.org', 's2@musd.org', 's3@musd.org']) assert.equal((await join(e)).status, 200); // a staff joining together
+  const two = await join('two@example.com');
+  assert.deepEqual([two.status, (await join('three@example.com')).status, (await join('four@example.com')).status], [200, 200, 403]);
+  assert.ok(!fs.readFileSync(path.join(a.dataDir, 'users.json'), 'utf8').includes('127.0.0.1'));
+  const make = async who => { const out = []; for (let i = 0; i < 8; i++) out.push((await a.call('/meets', MEET, { cookie: who.cookie })).status); return out.join(); };
+  assert.equal(await make(two), '200,200,200,200,200,200,200,403');
+  const school = await join('coach@musd.org', { website: 'x' });
+  assert.equal(await make(school), '200,200,200,200,200,200,200,200');
+  const { id, schoolEmail: known } = await find('coach@musd.org');
+  assert.ok(known);
+  const found = (await admin()).review.find(x => x.id === id).why.map(f => f.key);
+  assert.deepEqual(found, ['trap', 'many:1']);
+  await act('reviewed', { user: id, keys: ['trap', 'made-up'] });
+  assert.deepEqual((await admin()).review.map(x => x.why.map(f => f.key)), [['many:1']]);
+  // Admins can trust more domains, but not free email.
+  assert.equal((await act('trusted', { domain: 'gmail.com', on: true })).status, 400);
+  assert.deepEqual((await act('trusted', { domain: 'Coach@BCP.org', on: true })).body.trusted, ['bcp.org']);
+  assert.equal((await join('xk@bcp.org', { name: 'xkjhdfgq' })).status, 200);
+  await a.stop();
+});
+
+test('someone left waiting by an earlier version is let in, and old findings are only flagged', async () => {
+  const { a, boss } = await withBoss(), dir = await a.signUp('old@example.com'), file = path.join(a.dataDir, 'users.json');
+  await a.stop();
+  fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(u => (u.email === 'old@example.com' ? { ...u, pending: true, league: 'league.org' } : u))));
   const b = await start(a.dataDir);
-  assert.equal((await b.call('/meets', MEET, fine)).status, 200);
+  assert.equal((await b.call('/meets', MEET, dir)).status, 200);
   assert.ok(!fs.readFileSync(file, 'utf8').includes('pending'));
+  assert.equal((await b.call('/admin', undefined, boss)).body.review.length, 1);
   await b.stop();
 });
 

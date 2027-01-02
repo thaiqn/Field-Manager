@@ -65,7 +65,7 @@ async function flush() {
         if (e.status === 401) {
           if (owned(p.meetId)) await auth.load().catch(() => {});
           setKey(p.meetId, null); blocked.add(p.meetId);
-          notice = canScore(p.meetId) ? '' : 'The meet code changed. Enter the new one to send waiting changes.';
+          notice = canScore(p.meetId) ? '' : auth.banned() ? 'Your account was turned off. Open the Director page to appeal.' : 'The meet code changed. Enter the new one to send waiting changes.';
           rebuild(); continue;
         }
         if (e.status === 429 || e.status >= 500) { notice = e.message; rebuild(); break; }

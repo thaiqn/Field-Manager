@@ -27,6 +27,7 @@ export class Storage {
     this.meets = path.join(dir, 'meets');
     this.usersFile = path.join(dir, 'users.json');
     this.logFile = path.join(dir, 'admin-log.json');
+    this.trustedFile = path.join(dir, 'trusted-domains.json');
     this.pictures = path.join(dir, 'pictures');
     fs.mkdirSync(this.meets, { recursive: true });
     fs.mkdirSync(this.pictures, { recursive: true });
@@ -63,6 +64,10 @@ export class Storage {
   pictureFile(userId) { return path.join(this.pictures, userId + '.jpg'); }
   savePicture(userId, data) { writeDurable(this.pictureFile(userId), data); }
   deletePicture(userId) { fs.rmSync(this.pictureFile(userId), { force: true }); }
+
+  // Email domains site admins trust, besides the ones spam-check.js knows.
+  trusted() { return fs.existsSync(this.trustedFile) ? JSON.parse(fs.readFileSync(this.trustedFile, 'utf8')) : []; }
+  saveTrusted(list) { writeDurable(this.trustedFile, JSON.stringify(list)); }
 
   // What site admins did, newest first: { ts, by, what, user?, meet?: { id, name } }. People are kept as ids only.
   log() { return fs.existsSync(this.logFile) ? JSON.parse(fs.readFileSync(this.logFile, 'utf8')) : []; }

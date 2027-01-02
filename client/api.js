@@ -19,6 +19,6 @@ export async function api(path, body, headers) {
   } catch { throw Object.assign(new Error('No connection. Try again.'), { status: 0 }); }
   let data = null;
   try { data = await r.json(); } catch {}
-  if (!r.ok || !data) throw Object.assign(new Error((data && data.error) || 'Something went wrong. Try again.'), { status: r.ok ? 500 : r.status });
+  if (!r.ok || !data) throw Object.assign(new Error((data && data.error) || 'Something went wrong. Try again.'), { status: r.ok ? 500 : r.status, banned: data && data.banned });
   return data;
 }

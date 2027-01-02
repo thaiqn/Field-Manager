@@ -92,7 +92,7 @@ form.addEventListener('submit', async e => {
     $('done-meta').textContent = [[venue, date].filter(Boolean).join('  |  '), events.length + (events.length === 1 ? ' event' : ' events')].filter(Boolean).join(' · ');
     $('done-code').textContent = made.code;
     form.hidden = true; done.hidden = false; $('done-setup').focus();
-  } catch (x) { err.textContent = x.message; }
+  } catch (x) { if (x.banned) { location.href = 'director.html'; return; } err.textContent = x.message; }
   submit.disabled = false;
 });
 $('create-another').addEventListener('click', () => { form.reset(); done.hidden = true; form.hidden = false; history.replaceState(null, '', location.pathname); pickSource(); gate(); $('cm-name').focus(); });

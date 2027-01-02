@@ -44,12 +44,14 @@ export class Accounts {
 
   // A password change makes earlier sign-ins stop working, because part of the hash is signed in.
   session(u) { const body = u.id + '.' + (Date.now() + SESSION_DAYS * 864e5); return body + '.' + this.sign('user:' + body + ':' + u.hash); }
-  sessionUser(cookieHeader) {
+  sessionUser(cookieHeader) { const u = this.sessionAny(cookieHeader); return u && !u.banned ? u : null; }
+  // Also someone banned, who can only read why and appeal.
+  sessionAny(cookieHeader) {
     const m = /(?:^|;\s*)fel_session=([^;]+)/.exec(cookieHeader || '');
     if (!m) return null;
     const [id, exp, sig] = m[1].split('.');
     const u = this.storage.users().find(x => x.id === id);
-    return u && !u.banned && Number(exp) > Date.now() && same(sig, this.sign('user:' + id + '.' + exp + ':' + u.hash)) ? u : null;
+    return u && Number(exp) > Date.now() && same(sig, this.sign('user:' + id + '.' + exp + ':' + u.hash)) ? u : null;
   }
   cookie(value) {
     return `fel_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? SESSION_DAYS * 86400 : 0}` + (process.env.FLY_APP_NAME ? '; Secure' : '');
@@ -74,7 +76,6 @@ export class Accounts {
     const u = this.storage.users().find(x => x.email === clean(email, 200).toLowerCase());
     const { hash } = await hashPassword(String(password ?? '').slice(0, 200), u ? u.salt : '00'); // same work either way
     if (!u || !same(hash, u.hash)) throw new OpError('That email and password don’t match an account.', 401);
-    if (u.banned) throw new OpError('This account has been turned off by the site admin.', 403);
     return u;
   }
   byId(id) { return this.storage.users().find(u => u.id === id) || (() => { throw new OpError('That account no longer exists.', 404); })(); }
@@ -124,9 +125,23 @@ export class Accounts {
     if (!same(hash, u.hash)) throw new OpError('That password is not right.', 403);
   }
   // Ends every sign-in and stops new ones. Unbanning needs the person to sign in again.
-  ban(id, on) {
-    if (this.byId(id).admin) throw new OpError('Site admins can’t be banned.', 403);
-    this.patch(id, { banned: on ? this.byId(id).banned || Date.now() : null });
+  // why: the findings behind an automatic ban. A new ban can be appealed once, whoever made it.
+  ban(id, on, why) {
+    const u = this.byId(id);
+    if (u.admin) throw new OpError('Site admins can’t be banned.', 403);
+    if (!on) return this.patch(id, { banned: null, bannedWhy: undefined, appeal: undefined });
+    return u.banned ? u : this.patch(id, { banned: Date.now(), bannedWhy: why, appeal: undefined });
+  }
+  appeal(id, text) {
+    const u = this.byId(id), words = clean(text, 1000);
+    if (u.appeal) throw new OpError('You already appealed.', 409);
+    if (words.length < 10) throw new OpError('Write a sentence or two about who you are and your school.');
+    return this.patch(id, { appeal: { text: words, at: Date.now() } });
+  }
+  declineAppeal(id) {
+    const u = this.byId(id);
+    if (!u.banned || !u.appeal) throw new OpError('There is no appeal to answer.', 409);
+    return this.patch(id, { appeal: { ...u.appeal, declined: Date.now() } });
   }
   // The page sends a small square JPEG it has already cropped. null removes the picture.
   setPicture(id, base64) {

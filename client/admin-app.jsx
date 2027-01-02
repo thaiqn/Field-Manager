@@ -49,7 +49,7 @@ function Panel() {
   const reload = () => api('/admin').then(setData, x => setErr(x.message));
   if (!data) return <div className="empty-note" role="status">{err || 'Loading…'}</div>;
   const owner = Object.fromEntries(data.users.map(u => [u.id, u]));
-  const users = data.users.filter(u => has(q, u.name, u.email, u.school, u.city, u.state, u.banned ? 'banned' : u.unverified ? 'not confirmed' : '')).sort((a, b) => waits(b) - waits(a));
+  const users = data.users.filter(u => has(q, u.name, u.email, u.school, u.city, u.state, u.banned ? (u.why ? 'banned automatically' : 'banned') : u.unverified ? 'not confirmed' : '')).sort((a, b) => waits(b) - waits(a));
   const meets = data.meets.filter(m => { const u = owner[m.ownerId]; return has(q, m.name, m.venue, m.date, u ? u.name + ' ' + u.email + ' ' + u.school : ''); });
   return (
     <React.Fragment>
@@ -67,41 +67,19 @@ function Panel() {
         </section>
       )}
 
-      <section className="dir-card" aria-labelledby="ad-review">
-        <h2 className="dir-h" id="ad-review">Review ({data.review.length})</h2>
-        <p className="dir-text">{data.review.length ? 'These accounts look like they could be spam. The check can be wrong, and they can use the site until you ban them. Banning leaves their meets up, so delete those under Meets.' : 'Nothing to review. Accounts that look like spam show up here.'}</p>
-        <ul className="dir-meets">
-          {data.review.map(({ id, why }) => {
-            const u = owner[id], theirs = data.meets.filter(m => m.ownerId === id);
-            return (
-              <li key={id} className="dir-meet">
-                <div className="dir-meet-id">
-                  <div className="dir-meet-name">{u.name}</div>
-                  <div className="dir-meet-meta">{u.email}</div>
-                  <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), 'joined ' + day(u.createdAt)].filter(Boolean).join(' · ')}</div>
-                  <ul className="ad-why">{why.slice(0, 5).map(f => <li key={f.key}>{f.text}</li>)}{why.length > 5 && <li>And {why.length - 5} more.</li>}</ul>
-                  {theirs.length > 0 && <div className="dir-meet-meta">{plural(theirs.length, 'meet')}: {theirs.slice(0, 5).map((m, i) => <React.Fragment key={m.id}>{i > 0 && ', '}<a href={'live.html#meet=' + m.id}>{m.name}</a></React.Fragment>)}{theirs.length > 5 && ' and more'}</div>}
-                </div>
-                <div className="dir-meet-actions">
-                  <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/reviewed', { user: id, keys: why.map(f => f.key) }, u.name + ' won’t come up again unless something new looks wrong.')}>Looks fine<span className="sr-only">: {u.name}</span></button>
-                  <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to ban ' + u.name} onConfirm={() => run('/ban', { user: id, on: true }, u.name + ' is banned.')}>Ban<span className="sr-only"> {u.name}</span></ConfirmButton>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      <Review {...{ data, owner, busy, run }} onShowBanned={() => { setQ('banned automatically'); document.getElementById('ad-users').scrollIntoView(); }} />
 
       <section className="dir-card" aria-labelledby="ad-users">
         <h2 className="dir-h" id="ad-users">Directors ({users.length})</h2>
-        <p className="dir-text">A banned director is signed out and can’t sign in. Their meets stay public, but the meet codes change so nobody can score them. Unbanning brings everything back with the new codes. New directors can create meets as soon as they confirm their email. If someone’s email never arrives, you can let them in here.</p>
+        <p className="dir-text">A banned director is signed out and can’t sign in. Their meets stay public, but the meet codes change so nobody can score them. In an automatic ban, meets without marks also leave the public list, and meets with marks keep their code so officials can finish. Unbanning brings everything back with the new codes. New directors can create meets as soon as they confirm their email. If someone’s email never arrives, you can let them in here.</p>
         <ul className="dir-meets">
           {users.map(u => (
             <li key={u.id} className="dir-meet">
               <div className="dir-meet-id">
-                <div className="dir-meet-name">{u.name}{u.admin && <span className="dir-final">Admin</span>}{u.banned ? <span className="ad-banned">Banned {day(u.banned)}</span> : waits(u) > 0 && <span className="ad-wait">Email not confirmed</span>}</div>
+                <div className="dir-meet-name">{u.name}{u.admin && <span className="dir-final">Admin</span>}{u.banned ? <span className="ad-banned">{u.why ? 'Banned automatically' : 'Banned'} {day(u.banned)}</span> : waits(u) > 0 && <span className="ad-wait">Email not confirmed</span>}</div>
                 <div className="dir-meet-meta">{u.email}</div>
-                <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), plural(u.meets, 'meet'), 'joined ' + day(u.createdAt)].filter(Boolean).join(' · ')}</div>
+                <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), plural(u.meets, 'meet'), 'joined ' + day(u.createdAt), u.schoolEmail && 'school email'].filter(Boolean).join(' · ')}</div>
+                {u.banned && u.why && <Why list={u.why} />}
               </div>
               <div className="dir-meet-actions">
                 {waits(u) > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/approve', { user: u.id }, u.name + ' can now create meets.')}>Let in anyway<span className="sr-only"> {u.name}</span></button>}
@@ -140,6 +118,8 @@ function Panel() {
         {!meets.length && <p className="dir-empty">No meets match.</p>}
       </section>
 
+      <Trusted {...{ data, busy, run }} />
+
       <section className="dir-card" aria-labelledby="ad-backup">
         <h2 className="dir-h" id="ad-backup">Backup</h2>
         <p className="dir-text">Downloads every meet with its results and officials code. Accounts and passwords aren’t in it. Keep the file private and delete it within 14 days, because names that are hidden later would still be in it.</p>
@@ -159,10 +139,69 @@ function Panel() {
 
 const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const DID = {
-  ban: e => 'banned ' + e.user, unban: e => 'unbanned ' + e.user, approve: e => 'let in ' + e.user, reviewed: e => 'checked ' + e.user + ' and found it fine', 'reset-password': e => 'reset the password of ' + e.user,
+  ban: e => 'banned ' + e.user, unban: e => 'unbanned ' + e.user, approve: e => 'let in ' + e.user, reviewed: e => 'checked ' + e.user + ' and found it fine',
+  'auto-ban': e => 'banned ' + e.user, 'decline-appeal': e => 'turned down the appeal of ' + e.user, trust: () => 'added a trusted email domain', untrust: () => 'removed a trusted email domain', 'reset-password': e => 'reset the password of ' + e.user,
   'give-meet': e => 'gave ' + e.meet + ' to ' + e.user, 'delete-meet': e => 'deleted the meet ' + e.meet,
   'hide-name': e => 'hid an athlete’s name in ' + e.meet, initials: e => 'switched ' + e.meet + ' to initials', backup: () => 'downloaded a backup',
 };
+
+function Why({ list }) {
+  return <ul className="ad-why">{list.slice(0, 5).map(t => <li key={t}>{t}</li>)}{list.length > 5 && <li>And {list.length - 5} more.</li>}</ul>;
+}
+
+// What needs a person: appeals first, then accounts the spam check noticed but didn't ban.
+function Review({ data, owner, busy, run, onShowBanned }) {
+  const appeals = data.users.filter(u => u.banned && u.appeal && !u.appeal.declined), auto = data.users.filter(u => u.banned && u.why).length;
+  const card = (u, why, note, actions) => {
+    const theirs = data.meets.filter(m => m.ownerId === u.id);
+    return (
+      <li key={u.id} className="dir-meet">
+        <div className="dir-meet-id">
+          <div className="dir-meet-name">{u.name}{u.banned && <span className="ad-banned">Appeal</span>}</div>
+          <div className="dir-meet-meta">{u.email}{u.unverified && ' (not confirmed)'}</div>
+          <div className="dir-meet-meta">{[u.school, [u.city, u.state].filter(Boolean).join(', '), 'joined ' + day(u.createdAt)].filter(Boolean).join(' · ')}</div>
+          {note}
+          {why.length > 0 && <Why list={why} />}
+          {theirs.length > 0 && <div className="dir-meet-meta">{plural(theirs.length, 'meet')}: {theirs.slice(0, 5).map((m, i) => <React.Fragment key={m.id}>{i > 0 && ', '}<a href={'live.html#meet=' + m.id}>{m.name}</a></React.Fragment>)}{theirs.length > 5 && ' and more'}</div>}
+        </div>
+        <div className="dir-meet-actions">{actions}</div>
+      </li>
+    );
+  };
+  return (
+    <section className="dir-card" aria-labelledby="ad-review">
+      <h2 className="dir-h" id="ad-review">Review ({appeals.length + data.review.length})</h2>
+      <p className="dir-text">{appeals.length + data.review.length ? 'Appeals from banned accounts, and accounts with something odd that weren’t banned, such as ones with a school email. Those can use the site until you ban them.' : 'Nothing to review. Appeals and odd accounts show up here.'}</p>
+      {auto > 0 && <p className="dir-text">{plural(auto, 'account')} banned automatically. <button type="button" className="link-btn" onClick={onShowBanned}>Show {auto === 1 ? 'it' : 'them'}</button></p>}
+      <ul className="dir-meets">
+        {appeals.map(u => card(u, u.why || [], <p className="ad-appeal">{u.appeal.text}</p>, <>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/ban', { user: u.id, on: false }, u.name + ' can sign in again.')}>Unban<span className="sr-only"> {u.name}</span></button>
+          <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to turn down ' + u.name} onConfirm={() => run('/decline-appeal', { user: u.id }, u.name + ' stays banned.')}>Keep banned<span className="sr-only">: {u.name}</span></ConfirmButton>
+        </>))}
+        {data.review.map(({ id, why }) => card(owner[id], why.map(f => f.text), null, <>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run('/reviewed', { user: id, keys: why.map(f => f.key) }, owner[id].name + ' won’t come up again unless something new looks wrong.')}>Looks fine<span className="sr-only">: {owner[id].name}</span></button>
+          <ConfirmButton className="btn btn-outline btn-sm" disabled={busy} armedLabel={'Tap again to ban ' + owner[id].name} onConfirm={() => run('/ban', { user: id, on: true }, owner[id].name + ' is banned.')}>Ban<span className="sr-only"> {owner[id].name}</span></ConfirmButton>
+        </>))}
+      </ul>
+    </section>
+  );
+}
+
+function Trusted({ data, busy, run }) {
+  const [domain, setDomain] = React.useState('');
+  const add = async e => { e.preventDefault(); if (await run('/trusted', { domain, on: true }, 'Added.')) setDomain(''); };
+  return (
+    <section className="dir-card" aria-labelledby="ad-trusted">
+      <h2 className="dir-h" id="ad-trusted">Trusted email domains</h2>
+      <p className="dir-text">Directors with a school or district email are never banned automatically, only flagged. Addresses like .edu, k12.ca.us and fuhsd.org are recognized already. Add others here, such as a private school’s.</p>
+      <form className="ad-trust" onSubmit={add}>
+        <div className="form-field"><label htmlFor="ad-domain">Domain</label><input id="ad-domain" value={domain} placeholder="myschool.com" autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={e => setDomain(e.target.value)} /></div>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !domain.trim()}>Add</button>
+      </form>
+      <ul className="ad-domains">{data.trusted.map(d => <li key={d}>{d}<button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run('/trusted', { domain: d, on: false }, d + ' was removed.')}>Remove<span className="sr-only"> {d}</span></button></li>)}</ul>
+    </section>
+  );
+}
 
 // Hide one athlete's name, or shorten them all, on any meet.
 function Names({ meet, onChange }) {

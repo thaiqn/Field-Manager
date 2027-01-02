@@ -13,10 +13,13 @@ import { newMeetCode } from './codes.js';
 import { Mailer } from './mail.js';
 import { Accounts, publicUser } from './accounts.js';
 import { createDemoSite } from './demo-site.js';
-import { findings } from './spam-check.js';
+import { findings, meetFindings, schoolEmail } from './spam-check.js';
+import { Captcha } from './captcha.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+// Free email anyone can sign up for.
+const ANYONE = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'mail.com', 'zoho.com', 'yandex.com']);
 const MAX_MEETS_PER_DIRECTOR = 200;
 
 // Allows `max` tries per address in each window.
@@ -76,33 +79,69 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   const mailsFrom = limiter(10, 60 * 60e3, 'Too many emails asked for. Try again in an hour.');
   const mailsTo = limiter(3, 60 * 60e3, 'We already sent a few emails to that address. Check your spam folder, or try again in an hour.');
 
+  const captcha = new Captcha(t => accounts.sign(t));
   const user = req => accounts.sessionUser(req.get('cookie'));
-  const needUser = req => user(req) || (() => { throw new OpError('Sign in first.', 401); })();
+  // What someone banned is told. Not the exact findings, which would teach a spammer what to change.
+  const banInfo = u => ({ auto: !!u.bannedWhy, appeal: !u.appeal ? 'open' : u.appeal.declined ? 'declined' : 'sent' });
+  const banError = u => Object.assign(new OpError('This account has been turned off.', 403), { banned: banInfo(u) });
+  const needUser = req => user(req) || (() => { const u = accounts.sessionAny(req.get('cookie')); throw u ? banError(u) : new OpError('Sign in first.', 401); })();
   const find = id => meets.get(id) || (() => { throw new OpError('That meet no longer exists', 404); })();
   const owns = (req, rec) => { const u = user(req); return !!u && u.id === rec.ownerId; };
   const needScorer = (req, rec) => {
     if (!owns(req, rec) && !accounts.validMeetToken(rec, req.get('x-meet-token'))) throw new OpError('The meet code changed. Enter the new one.', 401);
   };
   // Accounts that look like spam and that no admin has checked yet. Someone who hasn't confirmed their email can't do anything, so they can wait.
+  const fresh = (u, list) => list.filter(f => !(u.reviewed || []).includes(f.key));
   const toReview = () => {
     const theirs = new Map();
     for (const r of meets.values()) if (r.ownerId) theirs.set(r.ownerId, [...(theirs.get(r.ownerId) || []), r]);
     return accounts.storage.users().filter(u => !u.admin && !u.banned && !u.unverified)
-      .map(u => ({ id: u.id, why: findings(u, theirs.get(u.id) || []).filter(f => !(u.reviewed || []).includes(f.key)) })).filter(x => x.why.length);
+      .map(u => ({ id: u.id, why: fresh(u, findings(u, theirs.get(u.id) || [])) })).filter(x => x.why.length);
+  };
+  const appeals = () => accounts.storage.users().filter(u => u.banned && u.appeal && !u.appeal.declined);
+  const isSchool = u => schoolEmail(u.email, storage.trusted());
+  const meetsOf = id => [...meets.values()].filter(r => r.ownerId === id);
+  const hasMarks = s => s.events.some(e => e.flights.some(f => [...Object.values(f.marks || {}), ...Object.values(f.attempts || {})].some(x => Object.values(x).some(Boolean))));
+  // Bans the account if what it just did added something new and serious. Older findings only go to Review, so an
+  // update to these checks never turns off someone who did nothing. Returns the banned account, or null.
+  const autoBan = (id, found, before = []) => {
+    if (demo) return null;
+    const u = accounts.byId(id), old = new Set(before.map(f => f.key));
+    if (u.admin || u.banned || isSchool(u)) return null;
+    const why = fresh(u, found).filter(f => !f.soft && !old.has(f.key));
+    if (!why.length) return null;
+    const now = accounts.ban(id, true, why);
+    // A meet with marks keeps its code: if this was a mistake, its officials can finish scoring.
+    for (const rec of meetsOf(id)) if (!hasMarks(rec.state)) commit({ ...rec, code: newCode() });
+    storage.addLog({ by: 'auto', what: 'auto-ban', user: id });
+    return now;
   };
   const me = u => ({
     user: publicUser(u) || null,
     owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
     demo: demo ? { ...DEMO_LOGIN, ...(demoId && { id: demoId }) } : null, // id: lets a second phone join this visitor's copy
     mail: mailer.on, // confirmation emails and "Forgot password?" are on
-    ...(u && u.admin && { review: toReview().length }),
+    ...(u && u.admin && { review: toReview().length + appeals().length }),
   });
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
 
   // ── Accounts ──
-  app.get('/api/me', (req, res) => res.json(me(user(req))));
-  const signedIn = (res, u) => res.set('Set-Cookie', accounts.cookie(accounts.session(u))).json(me(u));
+  app.get('/api/me', (req, res) => {
+    const u = accounts.sessionAny(req.get('cookie'));
+    res.json(u && u.banned ? { ...me(null), banned: banInfo(u) } : me(u));
+  });
+  app.get('/api/captcha', (req, res) => res.json(captcha.challenge()));
+  app.post('/api/appeal', (req, res) => {
+    const u = accounts.sessionAny(req.get('cookie'));
+    if (!u || !u.banned) throw new OpError('Sign in first.', 401);
+    res.json({ ...me(null), banned: banInfo(accounts.appeal(u.id, (req.body || {}).text)) });
+  });
+  const signedIn = (res, u) => {
+    res.set('Set-Cookie', accounts.cookie(accounts.session(u)));
+    if (u.banned) throw banError(u); // the cookie only lets them appeal
+    res.json(me(u));
+  };
   const sendLink = (kind, u) => mailer.send(kind, u, accounts.linkToken(kind, u, kind === 'reset' ? 60 * 60e3 : 3 * 864e5)).catch(e => { console.error(e); return false; });
   const needMail = () => { if (!mailer.on) throw new OpError('Email isn’t set up on this site. Ask the person who runs it.', 404); };
   app.post('/api/account/send-confirm', async (req, res) => {
@@ -136,10 +175,15 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.post('/api/signup', async (req, res) => {
     if (demo) throw new OpError('This is a demo, so you can’t make a real account here. Use the demo account.', 403);
     signUps.check(ip(req));
-    const b = req.body || {}, signUp = { nearby: nearby(ip(req)), ...(b.website && { trap: true }) };
-    const u = await accounts.signUp(b, undefined, { unverified: mailer.on, signUp });
-    signUps.count(ip(req)); joined.push({ ip: ip(req), at: Date.now() });
-    if (mailer.on) { mailsTo.count(u.email); sendLink('confirm', u); } // not waited for: a mail problem never blocks signing up
+    const b = req.body || {}, giveBack = captcha.take(b.captcha), school = schoolEmail(String(b.email || '').trim().toLowerCase(), storage.trusted());
+    // Counted before anything slow, so sign-ups sent at the same moment all count. School addresses don't: a whole staff can join at once.
+    const join = { ip: ip(req), at: Date.now() }, signUp = { nearby: school ? 1 : nearby(join.ip), ...(b.website && { trap: true }) };
+    if (!school) joined.push(join);
+    let u;
+    try { u = await accounts.signUp(b, undefined, { unverified: mailer.on, signUp }); } catch (e) { giveBack(); joined = joined.filter(j => j !== join); throw e; }
+    signUps.count(ip(req));
+    u = autoBan(u.id, findings(u, [])) || u;
+    if (mailer.on && !u.banned) { mailsTo.count(u.email); sendLink('confirm', u); } // not waited for: a mail problem never blocks signing up
     signedIn(res, u);
   });
   app.post('/api/signin', async (req, res) => {
@@ -148,7 +192,11 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     signedIn(res, await accounts.signIn((req.body || {}).email, (req.body || {}).password));
   });
   app.post('/api/signout', (req, res) => res.set('Set-Cookie', accounts.cookie('')).json(me(null)));
-  app.post('/api/profile', (req, res) => res.json(me(accounts.updateProfile(needUser(req).id, req.body || {}))));
+  app.post('/api/profile', (req, res) => {
+    const old = needUser(req), u = accounts.updateProfile(old.id, req.body || {}), banned = autoBan(u.id, findings(u, []), findings(old, []));
+    if (banned) throw banError(banned);
+    res.json(me(u));
+  });
 
   app.post('/api/guide', (req, res) => res.json(me(accounts.setGuide(needUser(req).id, req.body || {}))));
   app.post('/api/picture', (req, res) => res.json(me(accounts.setPicture(needUser(req).id, (req.body || {}).image))));
@@ -183,14 +231,16 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   const needAdmin = req => { const u = needUser(req); if (!u.admin) throw new OpError('Only a site admin can do that.', 403); return u; };
   const log = (admin, what, { user: id, meet } = {}) => storage.addLog({ by: admin.id, what, ...(id && { user: id }), ...(meet && { meet: { id: meet.id, name: meet.name } }) });
   const adminView = () => {
-    const names = new Map(accounts.storage.users().map(u => [u.id, u.name])), nameOf = id => (id ? names.get(id) || 'a deleted account' : null);
+    const names = new Map(accounts.storage.users().map(u => [u.id, u.name])), nameOf = id => (id === 'auto' ? 'The spam check' : id ? names.get(id) || 'a deleted account' : null);
     const recs = [...meets.values()].sort((a, b) => b.createdAt - a.createdAt);
     return {
       users: accounts.storage.users().map(u => ({
         id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, createdAt: u.createdAt,
-        admin: !!u.admin, banned: u.banned || null, unverified: !!u.unverified, meets: recs.filter(r => r.ownerId === u.id).length,
+        admin: !!u.admin, banned: u.banned || null, unverified: !!u.unverified, schoolEmail: isSchool(u),
+        ...(u.bannedWhy && { why: u.bannedWhy.map(f => f.text) }), ...(u.appeal && { appeal: u.appeal }), meets: recs.filter(r => r.ownerId === u.id).length,
       })).sort((a, b) => b.createdAt - a.createdAt),
       review: toReview(),
+      trusted: storage.trusted(),
       meets: recs.map(r => ({
         id: r.state.meet.id, name: r.state.meet.name, venue: r.state.meet.venue, date: r.state.meet.date, ownerId: r.ownerId, createdAt: r.createdAt,
         events: r.state.events.length, athletes: r.state.events.reduce((n, e) => n + e.flights.reduce((k, f) => k + f.athletes.length, 0), 0), initials: !!r.state.meet.initials,
@@ -202,10 +252,28 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.post('/api/admin/ban', (req, res) => {
     const admin = needAdmin(req), { user: id, on } = req.body || {};
     if (typeof on !== 'boolean') throw new OpError('Choose ban or unban.');
+    // Unbanning settles what was found, so the same thing doesn't ban them again.
+    if (!on) accounts.setReviewed(id, findings(accounts.byId(id), meetsOf(id)).concat(accounts.byId(id).bannedWhy || []).map(f => f.key));
     accounts.ban(id, on);
     // They know their meets' codes, so those stop working too.
     if (on) for (const rec of [...meets.values()]) if (rec.ownerId === id) commit({ ...rec, code: newCode() });
     log(admin, on ? 'ban' : 'unban', { user: id });
+    res.json(adminView());
+  });
+  app.post('/api/admin/decline-appeal', (req, res) => {
+    const admin = needAdmin(req), { user: id } = req.body || {};
+    accounts.declineAppeal(id);
+    log(admin, 'decline-appeal', { user: id });
+    res.json(adminView());
+  });
+  app.post('/api/admin/trusted', (req, res) => {
+    const admin = needAdmin(req), { domain, on } = req.body || {}, d = String(domain || '').trim().toLowerCase().replace(/^.*@/, '');
+    if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d) || d.length > 100) throw new OpError('Type a domain like myschool.org.');
+    if (on && ANYONE.has(d)) throw new OpError('Anyone can get an address there, so it can’t be trusted.');
+    const list = storage.trusted().filter(x => x !== d);
+    if (on && list.length >= 500) throw new OpError('That list is full.');
+    storage.saveTrusted(on ? [...list, d].sort() : list);
+    log(admin, on ? 'trust' : 'untrust');
     res.json(adminView());
   });
   app.post('/api/admin/approve', (req, res) => {
@@ -254,7 +322,9 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
 
   // ── Meets: reading is open to everyone and never includes a code ──
   app.get('/api/meets', (req, res) => {
-    res.json([...meets.values()].sort((a, b) => a.createdAt - b.createdAt).map(r => summarize(r.state)));
+    // New meets of automatically banned accounts aren't listed, so spam never shows. Ones with marks stay.
+    const off = new Set(accounts.storage.users().filter(u => u.banned && u.bannedWhy).map(u => u.id));
+    res.json([...meets.values()].filter(r => !off.has(r.ownerId) || hasMarks(r.state)).sort((a, b) => a.createdAt - b.createdAt).map(r => summarize(r.state)));
   });
   // A list a director chose to share. Shows their school, never their own name.
   app.get('/api/lists/:id', (req, res) => {
@@ -280,7 +350,10 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     });
     if (from) state = copyMeet(state, from.state, b.rosters === true);
     const rec = { code: newCode(), ownerId: u.id, createdAt: Date.now(), state, done: [] };
+    const before = findings(u, meetsOf(u.id));
     commit(rec);
+    const banned = autoBan(u.id, findings(u, meetsOf(u.id)), before);
+    if (banned) throw banError(banned);
     res.json({ id, code: rec.code });
   });
 
@@ -306,6 +379,8 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
       const state = applyOp(rec.state, op, Date.now());
       commit({ ...rec, state, done: [...rec.done, id].slice(-2000) });
       broadcast(state);
+      // Only the director's own changes can ban them. What someone else types with the code goes to Review.
+      if (owns(req, rec)) autoBan(rec.ownerId, meetFindings(state), meetFindings(rec.state));
       if (admin) log(admin, op.name === 'useInitials' ? 'initials' : 'hide-name', { meet: state.meet });
     }
     res.json(find(req.params.id).state);
@@ -338,7 +413,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     const known = err instanceof OpError || (err.status >= 400 && err.status < 500);
     if (!known) console.error(err);
-    res.status(known ? err.status : 500).json({ error: err instanceof OpError ? err.message : known ? 'That request was not valid' : 'The server could not save that' });
+    res.status(known ? err.status : 500).json({ ...(err.banned && { banned: err.banned }), error: err instanceof OpError ? err.message : known ? 'That request was not valid' : 'The server could not save that' });
   });
 
   function eraseMeet(id) {

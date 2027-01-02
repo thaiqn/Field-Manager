@@ -6,6 +6,7 @@ import { ls } from './api.js';
 import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
 import { SuggestField, StateField } from './place-fields.jsx';
+import { Captcha } from './captcha.jsx';
 import { Guide, GuideAgain } from './guide.jsx';
 import { useMeetState, useDirector, ThemeToggle, SiteFooter, Face } from './shared-ui.jsx';
 
@@ -58,6 +59,7 @@ function SignIn({ onForgot }) {
   const [pw, setPw] = React.useState('');
   const [show, setShow] = React.useState(false);
   const [trap, setTrap] = React.useState('');
+  const [proof, setProof] = React.useState(null); // the solved captcha
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState('');
   const demo = auth.demoLogin();
@@ -66,13 +68,14 @@ function SignIn({ onForgot }) {
     try {
       await how();
       const next = takeAfterLogin(), u = auth.currentUser();
-      if (next && !(u && u.unverified)) location.href = next;
+      if (next && u && !u.unverified) location.href = next;
       else window.scrollTo(0, 0);
-    } catch (x) { setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
+    } catch (x) { if (x.status === 428) setProof(null); setErr(x.message || 'Something went wrong. Try again.'); setBusy(false); }
   };
   const submit = e => {
     e.preventDefault();
-    enter(() => (mode === 'signin' ? auth.signIn(email, pw) : auth.signUp({ ...form, email, password: pw, website: trap })));
+    if (mode === 'signup' && !proof) { setErr('Tick “I’m not a robot” first.'); return; }
+    enter(() => (mode === 'signin' ? auth.signIn(email, pw) : auth.signUp({ ...form, email, password: pw, website: trap, captcha: proof })));
   };
   const tab = (id, label) => (
     <button type="button" role="tab" aria-selected={mode === id} className={mode === id ? 'on' : ''} onClick={() => { setMode(id); setErr(''); }}>{label}</button>
@@ -92,6 +95,7 @@ function SignIn({ onForgot }) {
         >
           <button type="button" className="dir-show" aria-pressed={show} onClick={() => setShow(x => !x)}>{show ? 'Hide' : 'Show'}<span className="sr-only"> password</span></button>
         </Field>
+        {mode === 'signup' && <Captcha solved={!!proof} onSolve={p => { setProof(p); setErr(''); }} />}
         <p className="dlg-err" role="alert">{err}</p>
         <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>
           {busy ? 'One moment…' : mode === 'signin' ? 'Sign in →' : 'Create account →'}
@@ -176,6 +180,38 @@ function ConfirmEmail({ user }) {
       <div><button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={again}>Send it again</button></div>
       <p className="dir-status" role="status">{msg}</p>
     </React.Fragment>
+  );
+}
+
+// What someone sees instead of their page when the account is banned.
+function Banned({ info }) {
+  const [text, setText] = React.useState('');
+  const [err, setErr] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const send = async e => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { await auth.appeal(text); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="dir-card" aria-labelledby="dir-banned">
+      <h2 className="dir-h" id="dir-banned">This account has been turned off</h2>
+      <p className="dir-text">{info.auto
+        ? 'Our automatic spam check turned it off. It looks for things like links in names, throwaway email addresses, or many accounts or meets made in one day. It can be wrong.'
+        : 'The person who runs this site turned it off.'} You can’t create or manage meets while it’s off.</p>
+      {info.appeal === 'sent' && <p className="dir-text" role="status"><strong>Your appeal was sent.</strong> A person will read it. Sign in here again later to see the answer. If it’s approved, your page opens as usual.</p>}
+      {info.appeal === 'declined' && <p className="dir-text"><strong>Your appeal was reviewed, and the account stays off.</strong></p>}
+      {info.appeal === 'open' && (
+        <form className="dir-form" onSubmit={send} noValidate>
+          <div className="form-field"><label htmlFor="ap-text">Think this is a mistake? Tell us who you are, your school, and what you use the site for.</label>
+            <textarea id="ap-text" rows={5} maxLength={1000} value={text} onChange={e => setText(e.target.value)} aria-describedby="ap-hint" />
+            <span className="form-hint" id="ap-hint">You can send one appeal, so include everything that helps.</span></div>
+          <p className="dlg-err" role="alert">{err}</p>
+          <button type="submit" className="btn btn-primary dir-submit" disabled={busy}>{busy ? 'One moment…' : 'Send appeal'}</button>
+        </form>
+      )}
+      <div><button type="button" className="link-btn" onClick={() => auth.signOut()}>Use a different account</button></div>
+    </section>
   );
 }
 
@@ -417,6 +453,8 @@ function Profile({ user }) {
 
 function DirectorApp() {
   const user = useDirector();
+  const [, redraw] = React.useReducer(n => n + 1, 0);
+  React.useEffect(() => auth.subscribe(redraw), []); // being banned or appealing changes the page, but not the user
   const [view, setView] = React.useState(link && link.kind === 'reset' ? 'reset' : ''); // '', 'forgot' or 'reset'
   const [email, setEmail] = React.useState('');
   const [note, setNote] = React.useState('');
@@ -450,9 +488,9 @@ function DirectorApp() {
             <h2 className="dir-h" id="dir-admin-title">Site admin</h2>
             <a className="btn btn-outline btn-sm" href="admin.html">Manage directors and meets</a>
           </div>
-          {auth.toReview() > 0 && <p className="dir-text"><strong>{auth.toReview() === 1 ? '1 account looks' : auth.toReview() + ' accounts look'} like spam.</strong> Open the admin page to review {auth.toReview() === 1 ? 'it' : 'them'}.</p>}
+          {auth.toReview() > 0 && <p className="dir-text"><strong>{auth.toReview() === 1 ? '1 account needs' : auth.toReview() + ' accounts need'} your review.</strong> Open the admin page to see flags and appeals.</p>}
         </section>
-      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
+      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : auth.banned() ? <Banned info={auth.banned()} /> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
     </div>
   );
 }
