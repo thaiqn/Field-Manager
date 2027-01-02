@@ -1,4 +1,4 @@
-// Field Events Live server: pages, accounts, saved results and live updates in one process.
+// Flight server: pages, accounts, saved results and live updates in one process.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -463,6 +463,6 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 8080;
   const server = process.env.DEMO_SITE === '1' ? await createDemoSite({ dir: os.tmpdir(), createServer }) : await createServer({ dataDir: process.env.DATA_DIR || 'data', demo: process.env.DEMO === '1' });
-  server.listen(port, '0.0.0.0', () => console.log(`Field Events Live is on http://localhost:${port}`));
+  server.listen(port, '0.0.0.0', () => console.log(`Flight is on http://localhost:${port}`));
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { server.stop(); process.exit(0); });
 }

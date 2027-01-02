@@ -79,7 +79,7 @@ function eRecord({ evNum, ev, flightIdx, flightName, row, units }) {
 function buildResults(state, units) {
   const lines = [];
   lines.push(['H', clean(state.meet.name, 45), hyDate(state.meet.date), hyDate(state.meet.date),
-    'Field Events Live (prototype)', hyDate(new Date().toDateString()),
+    'Flight', hyDate(new Date().toDateString()),
     clean(state.meet.venue, 100)].join(';'));
 
   state.events.forEach((ev, ei) => {

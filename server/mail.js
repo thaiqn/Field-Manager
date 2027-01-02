@@ -2,20 +2,20 @@
 import crypto from 'node:crypto';
 import { Resend } from 'resend';
 
-const FROM = process.env.MAIL_FROM || 'Field Events Live <noreply@updates.milpitasxctf.com>';
+const FROM = process.env.MAIL_FROM || 'Flight <noreply@updates.milpitasxctf.com>';
 // Links always use this address, never the one a request claims to come from.
 const SITE = (process.env.SITE_URL || 'https://live.milpitasxctf.com').replace(/\/$/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-const page = ({ intro, button, link, after }) => `<!DOCTYPE html><html lang="en"><body style="margin:0;padding:24px;background:#f5f5f5;font:16px/1.5 Arial,sans-serif;color:#181818"><div style="max-width:480px;margin:0 auto;padding:32px;background:#ffffff;border-radius:8px"><p style="margin:0 0 20px;font-weight:bold">Field Events Live</p><p style="margin:0 0 24px">${intro}</p><p style="margin:0 0 24px"><a href="${link}" style="display:inline-block;padding:14px 22px;background:#181818;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:bold">${button}</a></p><p style="margin:0 0 16px;font-size:14px">${after}</p><p style="margin:0;font-size:13px;color:#555555;word-break:break-all">If the button doesn’t work, copy this link: ${link}</p></div></body></html>`;
+const page = ({ intro, button, link, after }) => `<!DOCTYPE html><html lang="en"><body style="margin:0;padding:24px;background:#f5f5f5;font:16px/1.5 Arial,sans-serif;color:#181818"><div style="max-width:480px;margin:0 auto;padding:32px;background:#ffffff;border-radius:8px"><p style="margin:0 0 20px;font-weight:bold">Flight</p><p style="margin:0 0 24px">${intro}</p><p style="margin:0 0 24px"><a href="${link}" style="display:inline-block;padding:14px 22px;background:#181818;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:bold">${button}</a></p><p style="margin:0 0 16px;font-size:14px">${after}</p><p style="margin:0;font-size:13px;color:#555555;word-break:break-all">If the button doesn’t work, copy this link: ${link}</p></div></body></html>`;
 // No names in these: anyone can type a name and someone else's address into the sign-up form.
 const EMAILS = {
   confirm: token => ({
-    subject: 'Confirm your email for Field Events Live', link: `${SITE}/director.html#confirm=${token}`, button: 'Confirm email',
+    subject: 'Confirm your email for Flight', link: `${SITE}/director.html#confirm=${token}`, button: 'Confirm email',
     intro: 'Confirm this address to finish your meet director account.', after: 'The link works for 3 days. If you didn’t create an account, ignore this email.',
   }),
   reset: token => ({
-    subject: 'Reset your Field Events Live password', link: `${SITE}/director.html#reset=${token}`, button: 'Choose a new password',
+    subject: 'Reset your Flight password', link: `${SITE}/director.html#reset=${token}`, button: 'Choose a new password',
     intro: 'Someone asked to reset the password for this account.', after: 'The link works once, for 1 hour. If you didn’t ask for it, ignore this email and your password stays the same.',
   }),
 };

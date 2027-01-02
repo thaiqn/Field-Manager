@@ -5,7 +5,7 @@ primary_region = "sjc"
   PORT = "8080"
   DATA_DIR = "/app/data"
   SITE_URL = "https://live.milpitasxctf.com"
-  MAIL_FROM = "Field Events Live <noreply@updates.milpitasxctf.com>"
+  MAIL_FROM = "Flight <noreply@updates.milpitasxctf.com>"
 
 [mounts]
   source = "meet_data"

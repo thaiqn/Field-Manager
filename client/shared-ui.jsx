@@ -223,7 +223,7 @@ function AutoNote() {
 
 // Under every page.
 function SiteFooter() {
-  return <footer className="site-foot"><a href="index.html">Field Events Live</a><a href="privacy.html">Privacy</a></footer>;
+  return <footer className="site-foot"><a href="index.html">Flight</a><a href="privacy.html">Privacy</a></footer>;
 }
 // Where a meet belongs: the same five fields in Setup and on Meet results.
 const PLACE_LABELS = { state: 'State', section: 'Section', league: 'League', division: 'Division', city: 'City' };

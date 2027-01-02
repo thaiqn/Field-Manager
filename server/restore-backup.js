@@ -11,7 +11,7 @@ import { newMeetCode } from './codes.js';
 const file = process.argv[2];
 if (!file) { console.error('Name the backup file to restore.'); process.exit(1); }
 const backup = JSON.parse(fs.readFileSync(file, 'utf8'));
-if (backup.app !== 'field-events-live' || backup.version !== 1 || !Array.isArray(backup.meets)) { console.error('That is not a Field Events Live backup.'); process.exit(1); }
+if (backup.app !== 'field-events-live' || backup.version !== 1 || !Array.isArray(backup.meets)) { console.error('That is not a Flight backup.'); process.exit(1); }
 const good = r => r && r.state && r.state.meet && /^(demo|[a-z0-9]+-[\w-]{1,60}|[a-z0-9]{1,60})$/.test(r.state.meet.id) && typeof r.state.meet.name === 'string' && Array.isArray(r.state.events);
 if (!backup.meets.every(good)) { console.error('The backup file is damaged, so nothing was restored.'); process.exit(1); }
 

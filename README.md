@@ -1,4 +1,4 @@
-# Field Events Live
+# Flight
 
 Live field-event scoring and results for track meets. One Node server serves the pages, saves every meet and updates every open phone.
 
