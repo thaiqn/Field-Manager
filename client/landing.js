@@ -1,11 +1,12 @@
 // landing.js: the home page. Fills the director link and points to a meet that is live right now.
 import './home.js';
 import { api, ls } from './api.js';
+import { tickerMeets } from '../shared/ticker.js';
 
 // Opens the code screen even where the address loses its #access.
 document.querySelectorAll('[data-score]').forEach(a => a.addEventListener('click', () => ls.set('fel-open-access', Date.now())));
 
-// Live meets, one chip each. When they don't fit on the line they scroll past as a ticker.
+// Meets, one chip each: the live ones, or else what is coming up and the latest results. When they don't fit on the line they scroll past as a ticker.
 const box = document.getElementById('live-now'), label = box.querySelector('.lp-now-k'), usual = label.textContent;
 const tick = box.querySelector('.lp-tick'), track = box.querySelector('.lp-track'), list = box.querySelector('.lp-chips'), pause = box.querySelector('.lp-pause');
 const SPEED = 45; // pixels a second
@@ -31,17 +32,21 @@ let width = 0;
 new ResizeObserver(() => { if (tick.clientWidth !== width) { width = tick.clientWidth; fit(); } }).observe(tick);
 
 async function check() {
-  let live;
-  try { live = (await api('/meets')).filter(ms => ms.events.some(e => e.status === 'live')).map(ms => ms.meet); } catch { return; }
-  const key = JSON.stringify(live.map(m => [m.id, m.name]));
+  let found;
+  try { found = tickerMeets(await api('/meets'), new Date()); } catch { return; }
+  const key = JSON.stringify(found);
   if (key === shown) return;
   shown = key;
-  label.textContent = live.length ? 'Live now' : usual;
-  box.classList.toggle('is-live', live.length > 0);
-  tick.hidden = !live.length;
-  list.replaceChildren(...live.map(m => {
+  const { live, chips } = found;
+  label.textContent = live ? 'Live now' : chips.length ? 'Meets' : usual;
+  box.classList.toggle('is-live', live);
+  box.classList.toggle('has-meets', chips.length > 0);
+  tick.hidden = !chips.length;
+  list.replaceChildren(...chips.map(m => {
     const li = document.createElement('li'), a = document.createElement('a');
-    a.href = 'live.html#meet=' + encodeURIComponent(m.id); a.textContent = m.name;
+    a.href = 'live.html#meet=' + encodeURIComponent(m.id);
+    if (m.note) { const when = document.createElement('span'); when.className = 'lp-when'; when.textContent = m.note; a.append(when, ' '); }
+    a.append(m.name);
     li.append(a);
     return li;
   }));

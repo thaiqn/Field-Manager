@@ -20,6 +20,7 @@ import { marks as M } from '../shared/marks.js';
 import { hytek } from '../client/hytek-export.js';
 import { findings, schoolEmail, today, countMeet, meetsLeft } from '../server/spam-check.js';
 import { guessTeamColumns, readTeam, teamFor, teamEntries, teamName } from '../shared/team.js';
+import { tickerMeets } from '../shared/ticker.js';
 import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
@@ -875,4 +876,12 @@ test('roster athletes go into the events, levels and flights they belong to', ()
   assert.equal(teamEntries([{ event: state.events[4], athlete: team[2] }], 'M')[0].flight.id, 'b');
   const full = ev('9', 'Girls Discus', [{ id: 'x', name: 'Flight 1', athletes: Array(99).fill({ name: '', team: '' }) }]);
   assert.deepEqual(teamEntries([team[0], team[1]].map(athlete => ({ event: full, athlete })), 'M').map(e => e.flight), [{ id: 'x' }, { name: 'Flight 2' }]);
+});
+
+test('the home page ticker shows live meets, or else what is coming up and the latest results', () => {
+  const meet = (id, dateISO, ...status) => ({ meet: { id, name: id, dateISO }, events: status.map(s => ({ status: s })) });
+  const now = new Date(2027, 0, 1, 18), rest = [meet('later', '2027-02-20', 'upcoming'), meet('undated', null, 'upcoming'), meet('now', '2027-01-01', 'upcoming'), meet('old', '2026-03-01', 'final'), meet('newer', '2026-12-30', 'final', 'upcoming'), meet('never held', '2026-12-01', 'upcoming')];
+  assert.deepEqual(tickerMeets(rest, now), { live: false, chips: [{ id: 'now', name: 'now', note: 'Today' }, { id: 'later', name: 'later', note: 'Feb 20' }, { id: 'undated', name: 'undated', note: 'Coming up' }, { id: 'newer', name: 'newer', note: 'Results' }, { id: 'old', name: 'old', note: 'Results' }] });
+  assert.deepEqual(tickerMeets([...rest, meet('on', '2027-01-01', 'live', 'final')], now), { live: true, chips: [{ id: 'on', name: 'on', note: '' }] });
+  assert.deepEqual(tickerMeets([], now), { live: false, chips: [] });
 });
