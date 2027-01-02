@@ -65,6 +65,7 @@ To put back meets from a file made with Download backup (only adds missing meets
 - Wind is asked for only in events named long jump or triple jump, and is always optional. Over 2.0 m/s the mark still counts for places but earns no record badge.
 - Team points cover field events only. They are off until someone picks a scoring in Setup. Athletes who tie share the points for the places they cover. There is no limit on how many athletes a school can score.
 - Copying a meet never copies marks or hidden athletes. Only the meet's own director can copy it.
+- Directors can keep a team roster (up to 500 athletes) on the director page: name, gender, varsity or JV, events and an optional bib. It is saved in `rosters/`, one file per director, and only that director can read it. Setup adds roster athletes to the events they do. Deleting the account deletes the roster. Admin backups don’t include it.
 - Following an athlete saves their ids in that browser only. Nothing is sent to the server.
 - A phone that loses its connection keeps scoring. Changes are saved on that phone and sent when it reconnects.
 
@@ -73,5 +74,5 @@ To put back meets from a file made with Download backup (only adds missing meets
 - `shared/`: ranking, units, finals and every allowed change to a meet, used by both the server and the pages
 - `server/`: accounts, codes, saving, live updates. `client/`: the pages (React). `public/`: HTML and styles
 - `shared/events.js` reads event names, such as "JV Girls LJ". `shared/results.js` works out final places and team points
-- `shared/roster.js` reads pasted or uploaded rosters
+- `shared/roster.js` reads pasted or uploaded rosters. `shared/team.js` does the same for a director’s own roster, and matches it to a meet’s events
 - `public/places/` holds city names by state for suggestions, from kelvins/US-Cities-Database (MIT) plus some California cities it lacks. Section and league suggestions are in `client/places.js`.

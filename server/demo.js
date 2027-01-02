@@ -1,5 +1,6 @@
 // demo.js: sample meets and a demo director, only when the server is started with DEMO=1.
-import { hasWind } from '../shared/events.js';
+import { hasWind, readEvent } from '../shared/events.js';
+import { addToRoster } from './team-roster.js';
 import { seedDemo, seedPast, seedFiveAlive } from '../shared/demo.js';
 
 export const DEMO_LOGIN = { email: 'director@demo.meet', password: 'trackfield' };
@@ -32,10 +33,28 @@ export function freshDemo() {
   return s;
 }
 
+// The demo school's roster: everyone it has in the demo meet, and a few who aren't entered yet.
+const EXTRA = [['Priya Nair', 'Girls', 'Varsity', ['Long Jump', 'Triple Jump']], ['Elena Ruiz', 'Girls', 'JV', ['Long Jump', 'High Jump']], ['Chloe Park', 'Girls', 'JV', ['Shot Put', 'Discus']],
+  ['Noah Tran', 'Boys', 'Varsity', ['Triple Jump', 'Long Jump']], ['Owen Diaz', 'Boys', 'JV', ['Shot Put', 'Discus']], ['Kai Foster', 'Boys', 'JV', ['Triple Jump', 'High Jump']]];
+function demoRoster(state) {
+  const team = new Map();
+  for (const ev of state.events) {
+    const { who, what } = readEvent(ev.name);
+    for (const a of ev.flights.flatMap(f => f.athletes)) {
+      if (a.team !== 'Milpitas' || !who || !what) continue;
+      const x = team.get(a.name) || { name: a.name, gender: who, level: 'Varsity', events: [], bib: String(a.bib) };
+      team.set(a.name, { ...x, events: [...x.events, what] });
+    }
+  }
+  return addToRoster([], [...team.values(), ...EXTRA.map(([name, gender, level, events]) => ({ name, gender, level, events }))]);
+}
+
 export async function addDemo({ accounts, meets, commit }) {
   let u = accounts.storage.users().find(x => x.email === DEMO_LOGIN.email);
   if (!u) u = await accounts.signUp({ ...DEMO_LOGIN, name: 'Demo Director', school: 'Milpitas High School', city: 'Milpitas', state: 'CA' }, 'u-demo');
   if (meets.size) return;
-  commit({ code: 'TROJAN', ownerId: u.id, createdAt: 1, state: freshDemo(), done: [] });
+  const state = freshDemo();
+  accounts.storage.saveRoster(u.id, demoRoster(state));
+  commit({ code: 'TROJAN', ownerId: u.id, createdAt: 1, state, done: [] });
   commit({ code: 'VALLEY', ownerId: u.id, createdAt: 2, state: toState(seedPast(), 'demo-past'), done: [] });
 }

@@ -37,5 +37,8 @@ export const auth = {
   deleteAccount: async (password, meets) => adopt(await api('/account/delete', { password, meets })),
   setPicture: async image => adopt(await api('/picture', { image })), // base64 JPEG, or null to remove it
   setGuide: async guide => adopt(await api('/guide', guide)), // { done, hidden }
+  // The director's team roster: [{ id, name, gender, level, events, bib }]
+  roster: async () => (await api('/roster')).athletes,
+  changeRoster: async (how, body) => (await api('/roster/' + how, body)).athletes, // 'add', 'edit' or 'remove'
   updateProfile: async p => adopt(await orBanned(api('/profile', p))),
 };

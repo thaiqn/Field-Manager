@@ -102,51 +102,87 @@ function EditAthlete({ a, units, eventId, flightId, initials, onDone }) {
 }
 
 // ── Import a list ─────────────────────────────────────────────
-const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+export const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const readFile = f => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result); r.onerror = no; r.readAsArrayBuffer(f); });
 // Older Excel files are often saved as Windows text, where accented letters would otherwise be lost.
 const decode = buf => { const b = new Uint8Array(buf); if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf); try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1252').decode(buf); } };
+
+// Paste a list or upload a file; onRows gets its rows. Used here and for the director's own roster.
+export function ListSource({ id, label, intro, placeholder, source, setSource, msg, onRows }) {
+  const [err, setErr] = React.useState('');
+  const open = text => {
+    const rows = parseTable(text);
+    if (!rows.length) { setErr('There is nothing to import yet. Paste your list first.'); return; }
+    setErr(''); onRows(rows);
+  };
+  const upload = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (/\.(xlsx?|xlsm|numbers|ods|pdf|docx?)$/i.test(f.name)) { setErr('That kind of file can’t be read here. Open it, select the rows, and copy and paste them into the box. Or save it as CSV and upload that.'); return; }
+    if (f.size > 2e6) { setErr('That file is too big. Upload a CSV file under 2 MB.'); return; }
+    try { const text = decode(await readFile(f)); setSource(text); open(text); } catch { setErr('That file couldn’t be read.'); }
+  };
+  return (
+    <React.Fragment>
+      <p className="lock-dek" style={{ margin: 0 }}>{intro}</p>
+      <div className="form-field"><label htmlFor={id}>{label}</label>
+        <textarea id={id} rows={5} value={source} spellCheck={false} onChange={e => { setSource(e.target.value); setErr(''); }} placeholder={placeholder} /></div>
+      <p className="rs-err" role="alert">{err}</p>
+      <div className="setup-row">
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => open(source)}>Review</button>
+        <label className="btn btn-outline btn-sm rs-file">Upload a file<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,text/csv,text/plain" onChange={upload} /></label>
+      </div>
+      <p className="rs-ok" role="status">{err ? '' : msg}</p>
+    </React.Fragment>
+  );
+}
+// Which column holds what.
+export function ListColumns({ id, table, cols, setCols, fields }) {
+  const width = Math.max(...table.slice(0, 50).map(r => r.length)), sample = table[cols.header ? 1 : 0] || [];
+  const columnName = i => (cols.header && table[0][i]) || 'Column ' + (i + 1) + (sample[i] ? ' (' + sample[i].slice(0, 24) + ')' : '');
+  const setColumn = (k, v) => { const columns = { ...cols.columns }; if (v === '') delete columns[k]; else columns[k] = +v; setCols({ ...cols, columns }); };
+  const shown = fields.filter(([k]) => k !== 'first' && k !== 'last' ? true : cols.columns.name === undefined || cols.columns[k] !== undefined);
+  return (
+    <details className="ri-cols" open={!cols.header || undefined}>
+      <summary>Columns{cols.header ? '' : ': no heading row was found, so check these'}</summary>
+      <div className="setup-grid">
+        {shown.map(([k, label]) => (
+          <div key={k} className="form-field"><label htmlFor={id + '-' + k}>{label}</label>
+            <select id={id + '-' + k} value={cols.columns[k] === undefined ? '' : cols.columns[k]} onChange={e => setColumn(k, e.target.value)}>
+              <option value="">Not in the list</option>
+              {Array.from({ length: width }, (_, i) => <option key={i} value={i}>{columnName(i)}</option>)}
+            </select></div>
+        ))}
+        <label className="rs-check full"><input type="checkbox" checked={cols.header} onChange={e => setCols({ ...cols, header: e.target.checked })} /><span>The first row is headings</span></label>
+      </div>
+    </details>
+  );
+}
+export function Problems({ list }) {
+  return list.length > 0 && (
+    <div className="ri-problems" role="status">
+      <h4 className="ri-h">Check {plural(list.length, 'row')}</h4>
+      <ul>{list.slice(0, 100).map((p, i) => <li key={i}><span>Row {p.row}</span> {p.text}.</li>)}</ul>
+    </div>
+  );
+}
 
 export function RosterImport({ state, event, units }) {
   const [source, setSource] = React.useState('');
   const [table, setTable] = React.useState(null); // rows being reviewed
   const [msg, setMsg] = React.useState('');
-  const [err, setErr] = React.useState('');
   const title = React.useRef(null);
-  const open = text => {
-    const rows = parseTable(text);
-    setMsg('');
-    if (!rows.length) { setErr('There is nothing to import yet. Paste your list first.'); return; }
-    setErr(''); setTable(rows);
-  };
-  const upload = async e => {
-    const f = e.target.files[0]; e.target.value = '';
-    if (!f) return;
-    setMsg('');
-    if (/\.(xlsx?|xlsm|numbers|ods|pdf|docx?)$/i.test(f.name)) { setErr('That kind of file can’t be read here. Open it, select the rows, and copy and paste them into the box. Or save it as CSV and upload that.'); return; }
-    if (f.size > 2e6) { setErr('That file is too big. Upload a CSV file under 2 MB.'); return; }
-    try { const text = decode(await readFile(f)); setSource(text); open(text); } catch { setErr('That file couldn’t be read.'); }
-  };
   React.useEffect(() => { if (title.current) title.current.focus(); }, [table]);
   const done = text => { setTable(null); setSource(''); setMsg(text); };
   return (
     <div className="setup-card">
       <h3 className="setup-title" tabIndex={-1} ref={table ? title : null}>{table ? 'Review the roster' : 'Import a roster'}</h3>
       {table ? <Review key={table.length} {...{ table, state, event, units }} onCancel={() => setTable(null)} onDone={done} /> : (
-        <React.Fragment>
-          <p className="lock-dek" style={{ margin: 0 }}>Copy the rows from a spreadsheet and paste them here, or upload a CSV file. Include a heading row with any of: name, school, event, flight, seed, bib. You check everything before it is saved.</p>
-          <div className="form-field"><label htmlFor="ri-text">Roster</label>
-            <textarea
-              id="ri-text" rows={5} value={source} spellCheck={false} onChange={e => { setSource(e.target.value); setErr(''); setMsg(''); }}
-              placeholder={'Name\tSchool\tEvent\tSeed\tBib\nAnna Lee\tMilpitas\tGirls Long Jump\t16-04.75\t101'}
-            /></div>
-          <p className="rs-err" role="alert">{err}</p>
-          <div className="setup-row">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => open(source)}>Review</button>
-            <label className="btn btn-outline btn-sm rs-file">Upload a file<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,text/csv,text/plain" onChange={upload} /></label>
-          </div>
-          <p className="rs-ok" role="status">{msg}</p>
-        </React.Fragment>
+        <ListSource
+          id="ri-text" label="Roster" source={source} setSource={t => { setSource(t); setMsg(''); }} msg={msg} onRows={rows => { setMsg(''); setTable(rows); }}
+          intro="Copy the rows from a spreadsheet and paste them here, or upload a CSV file. Include a heading row with any of: name, school, event, flight, seed, bib. You check everything before it is saved."
+          placeholder={'Name\tSchool\tEvent\tSeed\tBib\nAnna Lee\tMilpitas\tGirls Long Jump\t16-04.75\t101'}
+        />
       )}
     </div>
   );
@@ -160,12 +196,8 @@ function Review({ table, state, event, units, onCancel, onDone }) {
   const targets = Object.fromEntries(labels.map(l => [l.key, picks[l.key] === undefined ? l.to : picks[l.key]]));
   const newNames = Object.fromEntries(labels.map(l => [l.key, l.name]));
   const { entries, problems, waiting, skipped } = readRoster(table, cols, { events: state.events, targets, newNames, into: event.id, initials: !!state.meet.initials });
-  const width = Math.max(...table.slice(0, 50).map(r => r.length));
-  const columnName = i => (cols.header && table[0][i]) || 'Column ' + (i + 1) + ((table[cols.header ? 1 : 0] || [])[i] ? ' (' + table[cols.header ? 1 : 0][i].slice(0, 24) + ')' : '');
-  const setColumn = (k, v) => { const columns = { ...cols.columns }; if (v === '') delete columns[k]; else columns[k] = +v; setCols({ ...cols, columns }); };
   const eventName = e => (e.target === 'new' ? newNames[e.event] : (state.events.find(x => x.id === e.target) || {}).name);
   const flightName = e => { if (e.flight.name) return e.flight.name; const ev = state.events.find(x => x.id === e.target); return ev && ev.flights.length > 1 ? ev.flights.find(f => f.id === e.flight.id).name : ''; };
-  const shownCols = COLUMNS.filter(([k]) => k !== 'first' && k !== 'last' ? true : cols.columns.name === undefined || cols.columns[k] !== undefined);
   const add = () => {
     const n = S.importRoster(entries, Object.fromEntries(labels.map(l => [l.key, { name: l.name, kind: l.kind }])));
     if (n === entries.length) onDone('Added ' + plural(n, 'entry', 'entries') + '.');
@@ -173,19 +205,7 @@ function Review({ table, state, event, units, onCancel, onDone }) {
   };
   return (
     <div className="ri">
-      <details className="ri-cols" open={!cols.header || undefined}>
-        <summary>Columns{cols.header ? '' : ': no heading row was found, so check these'}</summary>
-        <div className="setup-grid">
-          {shownCols.map(([k, label]) => (
-            <div key={k} className="form-field"><label htmlFor={'ri-c-' + k}>{label}</label>
-              <select id={'ri-c-' + k} value={cols.columns[k] === undefined ? '' : cols.columns[k]} onChange={e => setColumn(k, e.target.value)}>
-                <option value="">Not in the list</option>
-                {Array.from({ length: width }, (_, i) => <option key={i} value={i}>{columnName(i)}</option>)}
-              </select></div>
-          ))}
-          <label className="rs-check full"><input type="checkbox" checked={cols.header} onChange={e => setCols({ ...cols, header: e.target.checked })} /><span>The first row is headings</span></label>
-        </div>
-      </details>
+      <ListColumns id="ri-c" table={table} cols={cols} setCols={setCols} fields={COLUMNS} />
 
       {cols.columns.event === undefined ? <p className="lock-dek" style={{ margin: 0 }}>There is no event column, so everyone goes into <strong>{event.name}</strong>.</p> : (
         <div>
@@ -204,12 +224,7 @@ function Review({ table, state, event, units, onCancel, onDone }) {
         </div>
       )}
 
-      {problems.length > 0 && (
-        <div className="ri-problems" role="status">
-          <h4 className="ri-h">Check {plural(problems.length, 'row')}</h4>
-          <ul>{problems.slice(0, 100).map((p, i) => <li key={i}><span>Row {p.row}</span> {p.text}.</li>)}</ul>
-        </div>
-      )}
+      <Problems list={problems} />
 
       {entries.length > 0 && (
         <div>

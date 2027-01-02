@@ -157,7 +157,7 @@ export class Accounts {
     const done = Array.isArray(p.done) ? GUIDE_STEPS.filter(k => p.done.includes(k)) : [];
     return this.patch(id, { guide: { done, hidden: p.hidden === true } });
   }
-  deleteUser(id) { this.storage.deletePicture(id); this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
+  deleteUser(id) { this.storage.deletePicture(id); this.storage.deleteRoster(id); this.storage.saveUsers(this.storage.users().filter(u => u.id !== id)); }
   // A director's public list of meets has its own random address, made when they choose to share it.
   shareList(id, on) {
     this.storage.saveUsers(this.storage.users().map(u => (u.id !== id ? u : { ...u, listId: on ? u.listId || crypto.randomBytes(6).toString('hex') : null })));

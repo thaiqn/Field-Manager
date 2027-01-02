@@ -14,6 +14,7 @@ import { Mailer } from './mail.js';
 import { Accounts, publicUser } from './accounts.js';
 import { createDemoSite } from './demo-site.js';
 import { findings, meetFindings, schoolEmail, meetsLeft, countMeet, MEETS_A_DAY, LIMIT_DAYS } from './spam-check.js';
+import { addToRoster, editOnRoster } from './team-roster.js';
 import { Captcha } from './captcha.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
@@ -207,6 +208,18 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     if (!u.picture) throw new OpError('No picture', 404);
     res.set({ 'Cache-Control': req.query.v === u.picture ? 'private, max-age=31536000, immutable' : 'no-store', Vary: 'Cookie' }).type('jpeg').send(fs.readFileSync(storage.pictureFile(u.id)));
   });
+
+  // A director's team roster. Only they can see it. Adding athletes to a meet is a separate step.
+  const needRoster = req => { const u = needUser(req); if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403); return u; };
+  const rosterRoute = (path, change) => app.post('/api/roster' + path, (req, res) => {
+    const u = needRoster(req), athletes = change(storage.roster(u.id), req.body || {});
+    storage.saveRoster(u.id, athletes);
+    res.json({ athletes });
+  });
+  app.get('/api/roster', (req, res) => res.json({ athletes: storage.roster(needRoster(req).id) }));
+  rosterRoute('/add', (list, b) => addToRoster(list, b.list));
+  rosterRoute('/edit', (list, b) => editOnRoster(list, b.id, b.athlete));
+  rosterRoute('/remove', (list, b) => (b.all === true ? [] : list.filter(a => a.id !== b.id)));
 
   app.post('/api/my-list', (req, res) => res.json(me(accounts.shareList(needUser(req).id, (req.body || {}).on === true))));
   app.post('/api/account/password', async (req, res) => {

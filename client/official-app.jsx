@@ -11,6 +11,7 @@ import { SchoolInput } from './school-input.jsx';
 import { SeedFields, seedText, readSeed, RosterLine, RosterImport } from './roster.jsx';
 import { ScoringCard } from './team-points.jsx';
 import { hasWind } from '../shared/events.js';
+import { TeamPicker } from './team-picker.jsx';
 import { SetupGuide } from './guide.jsx';
 import { hytek } from './hytek-export.js';
 import {
@@ -513,6 +514,7 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
         </form>}
       </div>
 
+      <TeamPicker key={'tp-' + state.meet.id} state={state} />
       <RosterImport state={state} event={event} units={units} />
 
       <SchoolsCard state={state} />

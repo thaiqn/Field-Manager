@@ -12,3 +12,13 @@ export function readEvent(label, who = '') {
 }
 // Wind is read only for the long and triple jump.
 export const hasWind = ev => ev.kind === 'horizontal' && ['Long Jump', 'Triple Jump'].includes(readEvent(ev.name).what);
+// The field events a director can give an athlete.
+export const EVENT_NAMES = DISCIPLINES.map(d => d[0]);
+// Every field event named in "LJ, TJ / 100m", and the words that are something else: { events, rest: ['100m'] }.
+export function eventNames(text) {
+  let left = String(text).toLowerCase().replace(/[_.]/g, ' ');
+  const events = DISCIPLINES.filter(([, re]) => { const before = left; left = left.replace(new RegExp(re.source, 'g'), ','); return left !== before; }).map(d => d[0]);
+  for (const [, re] of LEVELS) left = left.replace(new RegExp(re.source, 'g'), ' ');
+  const rest = left.replace(/\b(girls?|boys?|women'?s?|men'?s?|and|none|n\/a)\b/g, ' ').split(/[,;/&+|]/).map(w => w.replace(/\s+/g, ' ').trim()).filter(w => /[a-z0-9]/.test(w));
+  return { events, rest };
+}

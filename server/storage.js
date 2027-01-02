@@ -29,8 +29,10 @@ export class Storage {
     this.logFile = path.join(dir, 'admin-log.json');
     this.trustedFile = path.join(dir, 'trusted-domains.json');
     this.pictures = path.join(dir, 'pictures');
+    this.rosters = path.join(dir, 'rosters');
     fs.mkdirSync(this.meets, { recursive: true });
     fs.mkdirSync(this.pictures, { recursive: true });
+    fs.mkdirSync(this.rosters, { recursive: true });
     // Earlier versions kept a copy of deleted meets. Deleted now means erased, as the privacy policy says.
     fs.rmSync(path.join(dir, 'deleted'), { recursive: true, force: true });
     const keyFile = path.join(dir, 'secret');
@@ -64,6 +66,12 @@ export class Storage {
   pictureFile(userId) { return path.join(this.pictures, userId + '.jpg'); }
   savePicture(userId, data) { writeDurable(this.pictureFile(userId), data); }
   deletePicture(userId) { fs.rmSync(this.pictureFile(userId), { force: true }); }
+
+  // One file per director who built a team roster: [{ id, name, gender, level, events, bib }]
+  rosterFile(userId) { return path.join(this.rosters, userId + '.json'); }
+  roster(userId) { const f = this.rosterFile(userId); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : []; }
+  saveRoster(userId, list) { if (list.length) writeDurable(this.rosterFile(userId), JSON.stringify(list)); else this.deleteRoster(userId); }
+  deleteRoster(userId) { fs.rmSync(this.rosterFile(userId), { force: true }); }
 
   // Email domains site admins trust, besides the ones spam-check.js knows.
   trusted() { return fs.existsSync(this.trustedFile) ? JSON.parse(fs.readFileSync(this.trustedFile, 'utf8')) : []; }

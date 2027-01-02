@@ -43,6 +43,7 @@ function stepsFor(user, meet) {
           <p>This happens in Setup. Pick an event at the top of the page, then:</p>
           <ul>
             <li>Type athletes in one at a time, or paste a whole list from a spreadsheet.</li>
+            <li>For your own team, <a href="#roster">build your roster</a> once. Then you can add it to any meet in a few taps.</li>
             <li>For a big event, add a second flight.</li>
             <li>Check the format, such as 3 attempts plus finals, or 4 attempts for everyone.</li>
           </ul>

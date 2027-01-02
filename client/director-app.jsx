@@ -7,6 +7,7 @@ import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
 import { SuggestField, StateField } from './place-fields.jsx';
 import { Captcha } from './captcha.jsx';
+import { RosterCard, RosterPage } from './team-roster.jsx';
 import { Guide, GuideAgain } from './guide.jsx';
 import { useMeetState, useDirector, ThemeToggle, SiteFooter, Face } from './shared-ui.jsx';
 
@@ -345,7 +346,7 @@ function DeleteAccount() {
   return (
     <section className="dir-card" aria-labelledby="dir-del-title">
       <h2 className="dir-h" id="dir-del-title">Delete account</h2>
-      <p className="dir-text">Erases your name, picture, email, password and profile. This can’t be undone.</p>
+      <p className="dir-text">Erases your name, picture, email, password, profile and team roster. This can’t be undone.</p>
       {!open ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>Delete my account…</button> : (
         <form className="dir-form" onSubmit={submit} noValidate>
           {count > 0 && (
@@ -464,6 +465,12 @@ function DirectorApp() {
     if (!link || link.kind !== 'confirm') return;
     auth.confirm(link.token).then(u => setNote('Your email is confirmed.' + (u ? '' : ' Sign in to continue.')), x => setNote(x.message));
   }, []);
+  const [onRoster, setOnRoster] = React.useState(location.hash === '#roster');
+  React.useEffect(() => {
+    const go = () => { setOnRoster(location.hash === '#roster'); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', go);
+    return () => window.removeEventListener('hashchange', go);
+  }, []);
   const forgot = e => { setEmail(e || ''); setView('forgot'); };
   return (
     <div data-screen-label="Meet directors">
@@ -484,7 +491,7 @@ function DirectorApp() {
           </div>
         </div>
       </header>
-      <main className="app-shell">{note && <p className="dir-card dir-note-top" role="status">{note}</p>}{view === 'reset' ? <NewPassword token={link.token} onDone={() => { setView(''); setNote('Your password was changed.'); }} onForgot={() => forgot('')} /> : view === 'forgot' ? <Forgot start={email} onBack={() => setView('')} /> : user ? <React.Fragment>{user.admin && (
+      <main className="app-shell">{note && <p className="dir-card dir-note-top" role="status">{note}</p>}{view === 'reset' ? <NewPassword token={link.token} onDone={() => { setView(''); setNote('Your password was changed.'); }} onForgot={() => forgot('')} /> : view === 'forgot' ? <Forgot start={email} onBack={() => setView('')} /> : user && onRoster && !user.unverified ? <RosterPage key={user.id} user={user} /> : user ? <React.Fragment>{user.admin && (
         <section className="dir-card" aria-labelledby="dir-admin-title">
           <div className="dir-card-head">
             <h2 className="dir-h" id="dir-admin-title">Site admin</h2>
@@ -492,7 +499,7 @@ function DirectorApp() {
           </div>
           {auth.toReview() > 0 && <p className="dir-text"><strong>{auth.toReview() === 1 ? '1 account needs' : auth.toReview() + ' accounts need'} your review.</strong> Open the admin page to see flags and appeals.</p>}
         </section>
-      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : auth.banned() ? <Banned info={auth.banned()} /> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
+      )}<Guide user={user} /><Meets user={user} /><GuideAgain user={user} />{!user.unverified && <RosterCard key={'r' + user.id} />}{!user.unverified && <ShareList user={user} />}<Profile key={user.id} user={user} /><ChangePassword /><DeleteAccount /></React.Fragment> : auth.banned() ? <Banned info={auth.banned()} /> : <SignIn onForgot={forgot} />}<SiteFooter /></main>
     </div>
   );
 }

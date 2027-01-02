@@ -44,16 +44,17 @@ const HEADERS = {
   bib: /^(bib|bib ?(#|no\.?|number)|number|no\.?|#|league ?id ?#?|id|bib ?#? ?\/ ?league ?id ?#?)$/,
 };
 // Which column holds what: { name: 0, team: 1, … }. Without a heading row, assumes name, school, event, seed, bib.
-export function guessColumns(rows) {
-  const columns = {};
+// `more` adds headings or turns them off (null), and `order` is what to assume instead. Team rosters use both.
+export function guessColumns(rows, more = {}, order = ['name', 'team', 'event', 'seed', 'bib']) {
+  const columns = {}, known = { ...HEADERS, ...more };
   (rows[0] || []).forEach((h, i) => {
-    const k = Object.keys(HEADERS).find(x => columns[x] === undefined && HEADERS[x].test(h.toLowerCase().trim()));
+    const k = Object.keys(known).find(x => columns[x] === undefined && known[x] && known[x].test(h.toLowerCase().trim()));
     if (k) columns[k] = i;
   });
   const who = columns.name !== undefined || columns.first !== undefined || columns.last !== undefined;
   if (who && Object.keys(columns).length >= Math.min(2, rows[0].length)) return { header: true, columns };
   const wide = Math.max(0, ...rows.slice(0, 20).map(r => r.length));
-  return { header: false, columns: Object.fromEntries(['name', 'team', 'event', 'seed', 'bib'].slice(0, wide).map((k, i) => [k, i])) };
+  return { header: false, columns: Object.fromEntries(order.slice(0, wide).map((k, i) => [k, i])) };
 }
 
 // ── Seed marks ────────────────────────────────────────────────
@@ -79,7 +80,7 @@ export function parseSeed(source) {
 }
 
 // ── Events ────────────────────────────────────────────────────
-const squash = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const squash = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // The meet's event a label most likely means, or null.
 export function matchEvent(events, label, who) {
   const exact = events.filter(e => squash(e.name) === squash([who, label].filter(Boolean).join(' ')) || squash(e.name) === squash(label));
@@ -110,7 +111,7 @@ export function listEvents(table, { header, columns }, events) {
 export const eventKey = (label, who) => squash(who) + '|' + squash(label);
 
 // ── Athletes ──────────────────────────────────────────────────
-const person = raw => {
+export const person = raw => {
   const [last, first, more] = raw.split(/\s*,\s*/);
   return first && more === undefined && !/^(jr|sr|ii|iii|iv)\.?$/i.test(first) ? first + ' ' + last : raw;
 };

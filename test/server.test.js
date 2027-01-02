@@ -19,6 +19,7 @@ import { hasWind } from '../shared/events.js';
 import { marks as M } from '../shared/marks.js';
 import { hytek } from '../client/hytek-export.js';
 import { findings, schoolEmail, today, countMeet, meetsLeft } from '../server/spam-check.js';
+import { guessTeamColumns, readTeam, teamFor, teamEntries, teamName } from '../shared/team.js';
 import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
@@ -831,4 +832,47 @@ test('a director can set a display name and a picture that only they can see', a
   await a.call('/picture', { image }, m.director);
   assert.equal((await a.call('/account/delete', { password: 'long-enough', meets: 'keep' }, m.director)).status, 200); assert.equal(files().length, 0);
   await a.stop();
+});
+
+test('a team roster belongs to one director, is checked, and goes when the account goes', async () => {
+  const a = await start(), me = await a.signUp('coach@example.com'), other = await a.signUp('other@example.com');
+  const ann = { name: ' Ann  Lee ', gender: 'Girls', level: 'JV', events: ['Discus', 'Long Jump', '100m'], bib: '7', grade: 9 };
+  assert.equal((await a.call('/roster')).status, 401);
+  assert.deepEqual((await a.call('/roster', undefined, me)).body, { athletes: [] });
+  const [saved] = (await a.call('/roster/add', { list: [ann] }, me)).body.athletes;
+  assert.deepEqual({ ...saved, id: 0 }, { id: 0, name: 'Ann Lee', gender: 'Girls', level: 'JV', events: ['Long Jump', 'Discus'], bib: '7' });
+  for (const bad of [{ name: '' }, { gender: 'x' }, { level: 'Frosh' }, { name: 'x'.repeat(61) }]) assert.equal((await a.call('/roster/add', { list: [{ ...ann, name: 'Bo', ...bad }] }, me)).status, 400);
+  assert.equal((await a.call('/roster/add', { list: [{ ...ann, name: 'Cy' }, ann] }, me)).status, 409); // all or none
+  assert.equal((await a.call('/roster', undefined, me)).body.athletes.length, 1);
+  assert.deepEqual((await a.call('/roster', undefined, other)).body.athletes, []);
+  assert.equal((await a.call('/roster/edit', { id: saved.id, athlete: ann }, other)).status, 404);
+  assert.equal((await a.call('/roster/edit', { id: saved.id, athlete: { ...ann, level: 'Varsity' } }, me)).body.athletes[0].level, 'Varsity');
+  assert.ok(allData(a.dataDir).includes('Ann Lee'));
+  assert.equal((await a.call('/account/delete', { password: 'long-enough', meets: 'keep' }, me)).status, 200);
+  assert.ok(!allData(a.dataDir).includes('Ann Lee'));
+  await a.stop();
+});
+
+test('a pasted team list is read: short names, one row per event, running events and missing details', () => {
+  const read = (text, more) => { const t = parseTable(text); return readTeam(t, guessTeamColumns(t), more); };
+  let r = read('Last,First,Sex,Team,Event\nLee,Ann,F,V,"LJ, TJ, 100m"\nLee,Ann,F,V,HJ\nOrtiz,Sam,M,JV,Shot; Disc\nKim,Bo,M,F/S,\n,,M,V,LJ');
+  assert.deepEqual(r.athletes.map(a => [a.name, a.gender, a.level, a.events.join()]), [['Ann Lee', 'Girls', 'Varsity', 'Long Jump,Triple Jump,High Jump'], ['Sam Ortiz', 'Boys', 'JV', 'Shot Put,Discus'], ['Bo Kim', 'Boys', 'JV', '']]);
+  assert.deepEqual([r.dropped, r.younger, r.problems.map(p => p.row)], [['100m'], 1, [6]]);
+  r = read('Name\tEvents\nAnn Lee\tJV Girls LJ\nBo Kim\t800 m', { fill: { gender: 'Boys' }, team: [{ name: 'ann lee', gender: 'Girls', bib: '' }] });
+  assert.deepEqual([r.noGender, r.noLevel, r.athletes.map(a => a.name + a.gender + a.level), r.problems.length], [1, 1, ['Bo KimBoys'], 1]);
+});
+
+test('roster athletes go into the events, levels and flights they belong to', () => {
+  const ev = (id, name, flights = [{ id: 'f' + id, name: 'Flight 1', athletes: [] }]) => ({ id, name, flights });
+  const who = (name, gender, level, ...events) => ({ id: name, name, gender, level, events, bib: '' });
+  const team = [who('V', 'Girls', 'Varsity', 'Long Jump', 'Discus'), who('J', 'Girls', 'JV', 'Long Jump', 'Discus'), who('B', 'Boys', 'Varsity', 'Long Jump', 'Shot Put')];
+  const state = { meet: {}, events: [ev('1', 'Girls Long Jump', [{ id: 'f1', name: 'Flight 1', athletes: [{ name: 'v', team: 'Milpitas' }] }]), ev('2', 'JV Girls LJ'), ev('3', 'Girls Discus'), ev('4', 'Frosh Girls Discus'), ev('5', 'Boys Shot Put', [{ id: 'a', name: 'JV', athletes: [] }, { id: 'b', name: 'Varsity', athletes: [] }])] };
+  assert.equal(teamName(state, 'Milpitas High School'), 'Milpitas');
+  const out = teamFor(state, team, 'Milpitas');
+  assert.deepEqual(out.map(g => g.list.map(x => x.athlete.name + (x.already ? '*' : '')).join()), ['V*', 'J', 'V', 'J', 'B']);
+  assert.equal(out[3].sure, false);
+  assert.equal(teamFor({ ...state, events: [ev('1', 'Girls Long Jump')] }, team, 'X')[0].list.length, 2); // no JV event, so everyone
+  assert.equal(teamEntries([{ event: state.events[4], athlete: team[2] }], 'M')[0].flight.id, 'b');
+  const full = ev('9', 'Girls Discus', [{ id: 'x', name: 'Flight 1', athletes: Array(99).fill({ name: '', team: '' }) }]);
+  assert.deepEqual(teamEntries([team[0], team[1]].map(athlete => ({ event: full, athlete })), 'M').map(e => e.flight), [{ id: 'x' }, { name: 'Flight 2' }]);
 });
