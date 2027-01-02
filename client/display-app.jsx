@@ -6,9 +6,9 @@ import { createRoot } from 'react-dom/client';
 import { marks as M } from '../shared/marks.js';
 import { store as S, boot } from './store.js';
 import {
-  useMeetState, useUnits, ThemeToggle, flightStatus, eventStatus, horizQueue, athleteById,
-  attInfo, bestIdxOf, upcomingAthletes, teamColor, TeamName, TeamFlag, ordinal, Badges, eventFlights,
-  useJustIn, JustInBar, justInWhat, finalsFlight, fiveAliveInfo, AliveTag, DirectorLink,
+  useMeetState, useUnits, ThemeToggle, SegUnits, flightStatus, eventStatus, horizQueue, athleteById,
+  upcomingAthletes, teamColor, TeamName, TeamFlag, ordinal, Badges, eventFlights,
+  useJustIn, JustInBar, JustInLabel, justInWhat, horizNow, AttemptCells, TryCells, finalsFlight, fiveAliveInfo, AliveTag, DirectorLink,
 } from './shared-ui.jsx';
 
 function readHash() {
@@ -24,38 +24,8 @@ function writeHash(patch) {
 }
 
 // ── Attempt cells ───────────────────────────────────────────────
-function Cells({ flight, athleteId, units, nowRound, size, justIdx }) {
-  const marks = flight.marks[athleteId] || [];
-  const bi = bestIdxOf(marks);
-  return (
-    <div className={'dsp-cells dsp-cells-' + size}>
-      {Array.from({ length: flight.rounds }).map((_, i) => {
-        const x = attInfo(marks[i], i, bi, units, i === nowRound);
-        return (
-          <span key={i} className={x.cls + (flight.finals && i < 3 ? ' va-att-prelim' : '') + (i === justIdx ? ' justin-cell' : '')}>
-            <span aria-hidden={x.sr ? 'true' : undefined}>{x.text}</span>
-            {x.sr && <span className="sr-only">{x.sr}</span>}
-            {x.wind && <small>{x.wind}</small>}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-function Tries({ tries, live, size, justIdx }) {
-  return (
-    <div className={'dsp-cells dsp-cells-' + size + ' dsp-tries'}>
-      {[0, 1, 2].map(i => {
-        const r = tries[i];
-        const nw = i === justIdx ? ' justin-cell' : '';
-        if (r === 'X') return <span key={i} className={'va-att is-foul' + nw}><span aria-hidden="true">X</span><span className="sr-only">miss</span></span>;
-        if (r === 'O') return <span key={i} className={'va-att is-best' + nw}>O</span>;
-        if (live && i === tries.length) return <span key={i} className="va-att is-now">- Now -<span className="sr-only"> attempt in progress</span></span>;
-        return <span key={i} className="va-att is-pending"><span className="sr-only">not taken</span></span>;
-      })}
-    </div>
-  );
-}
+const Cells = ({ size, ...rest }) => <div className={'dsp-cells dsp-cells-' + size}><AttemptCells {...rest} /></div>;
+const Tries = ({ size, ...rest }) => <div className={'dsp-cells dsp-cells-' + size + ' dsp-tries'}><TryCells {...rest} /></div>;
 
 // ── Side cards (On Deck / On Hold) ──────────────────────────────
 function SideCard({ label, note, athlete, children, stats }) {
@@ -139,8 +109,7 @@ function HorizDisplay({ event, flight, units, lastChange }) {
   const queue = horizQueue(flight);
   const status = flightStatus(flight);
   const just = useJustIn(flight, lastChange);
-  const hero = just ? athleteById(flight, just.athleteId) : (queue.length ? athleteById(flight, queue[0].athleteId) : null);
-  const round = just ? just.round : (queue.length ? queue[0].round : null);
+  const now = horizNow(flight, queue, ranked, just, units);
   const [deck, hold] = upcomingAthletes(flight, queue, 2, just ? just.athleteId : undefined);
   const rowOf = a => a && ranked.find(r => r.athlete.id === a.id);
   const nextRoundOf = a => { const q = a && queue.find(x => x.athleteId === a.id); return q ? q.round : null; };
@@ -154,34 +123,25 @@ function HorizDisplay({ event, flight, units, lastChange }) {
   };
   const noteOf = a => { const nr = nextRoundOf(a); return nr != null ? 'Attempt ' + (nr + 1) + ' of ' + flight.rounds : null; };
 
-  if (!hero || (!just && status !== 'live')) return <FinalBoard event={event} ranked={ranked} units={units} status={status} />;
-  const heroRow = rowOf(hero);
-  const heroBadges = heroRow ? M.rowBadges(heroRow, event.recordM) : [];
-  const marks = flight.marks[hero.id] || [];
-  const isBest = just && just.entry.t === 'mark' && bestIdxOf(marks) === just.round;
-  const topRight = !just
-    ? (heroRow && heroRow.best != null ? 'Best Mark Today · ' + ordinal(heroRow.place) : 'No mark yet')
-    : just.entry.t === 'mark' && isBest ? 'New best today · now ' + ordinal(heroRow.place)
-    : heroRow && heroRow.best != null ? 'Best today ' + M.fmtMark(heroRow.best, units) + ' · ' + ordinal(heroRow.place) : 'No mark yet';
+  if (!now || (!just && status !== 'live')) return <FinalBoard event={event} ranked={ranked} units={units} status={status} />;
+  const { athlete: hero, round } = now, heroBadges = now.row ? M.rowBadges(now.row, event.recordM) : [];
   return (
     <div className="dsp-main">
       <section className={'dsp-now' + (just ? ' is-justin' : '')} aria-label={just ? 'Just in' : 'Up now'} key={just ? just.ts : 'now'}>
         <div className="dsp-now-top">
           {just
-            ? <span className="justin-k"><span className="justin-dot" aria-hidden="true" />Just in · Attempt {round + 1} of {flight.rounds}</span>
+            ? <JustInLabel>Attempt {round + 1} of {flight.rounds}</JustInLabel>
             : <span>Up Now · Attempt {round + 1} of {flight.rounds}</span>}
-          <span>{topRight}</span>
+          <span>{now.note}</span>
         </div>
         <div className="dsp-now-row">
           <div className="dsp-now-id">
             <div className="dsp-now-name">{hero.name}</div>
             <div className="dsp-now-team"><strong>{hero.team}</strong> · Seed {M.fmtMark(hero.seedM, units)}{heroBadges.length > 0 && <Badges kinds={heroBadges} />}</div>
           </div>
-          {just
-            ? <div className={'dsp-now-big justin-mark is-' + just.entry.t} aria-live="polite">{justInWhat(just, units)}</div>
-            : <div className="dsp-now-big">{heroRow && heroRow.best != null ? M.fmtMark(heroRow.best, units) : '—'}</div>}
+          <div className={'dsp-now-big' + now.markClass} aria-live={just ? 'polite' : undefined}>{now.mark}</div>
         </div>
-        <Cells flight={flight} athleteId={hero.id} units={units} nowRound={just ? null : round} size="lg" justIdx={just ? just.round : null} />
+        <Cells flight={flight} athleteId={hero.id} units={units} nowRound={just ? null : round} size="lg" justIdx={just ? round : null} />
         {just && <JustInBar hold={just} />}
       </section>
       <div className="dsp-sides">
@@ -234,7 +194,7 @@ function VertDisplay({ event, flight, units, lastChange }) {
       <section className={'dsp-now' + (just ? ' is-justin' : '')} aria-label={just ? 'Just in' : 'Up now'} key={just ? just.ts : 'now'}>
         <div className="dsp-now-top">
           {just
-            ? <span className="justin-k"><span className="justin-dot" aria-hidden="true" />Just in · Attempt {tries.length || 1} of 3 at {bar}</span>
+            ? <JustInLabel>Attempt {tries.length || 1} of 3 at {bar}</JustInLabel>
             : <span>Up Now · Attempt {q[0].attempt} of 3{fa ? ' · 5-alive' : ''}</span>}
           <span>{heroRow && heroRow.best != null ? 'Cleared ' + M.fmtHeight(heroRow.best, units) + ' · ' + ordinal(heroRow.place) : 'No height cleared yet'}</span>
         </div>
@@ -322,7 +282,7 @@ function DisplayApp() {
   const fullHref = 'live.html#meet=' + state.meet.id;
 
   return (
-    <div className={'dsp pulse-on' + (idle ? ' is-idle' : '')} data-screen-label="Display">
+    <div className={'dsp pulse-on' + (idle ? ' is-idle' : '')}>
       <header className="dsp-head">
         <div className="dsp-head-id">
           <div className="dsp-meet">{state.meet.name}</div>
@@ -361,10 +321,7 @@ function DisplayApp() {
             </select>
           </label>
         )}
-        <div className="seg" role="group" aria-label="Units">
-          <button type="button" className={units === 'imperial' ? 'on' : ''} aria-pressed={units === 'imperial'} onClick={() => setUnits('imperial')}>ft-in</button>
-          <button type="button" className={units === 'metric' ? 'on' : ''} aria-pressed={units === 'metric'} onClick={() => setUnits('metric')}>m</button>
-        </div>
+        <SegUnits units={units} onChange={setUnits} />
         <DirectorLink className="dsp-ctl" />
         <ThemeToggle />
         <button type="button" className="dsp-ctl" onClick={fullscreen}>Full screen</button>

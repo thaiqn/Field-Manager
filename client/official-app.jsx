@@ -59,7 +59,7 @@ function EntryPadHoriz({ units, event, flight, target, nextAthlete, onSaved }) {
   if (!athlete) return null;
   const feetChips = Array.from({ length: 5 }, (_, i) => Math.max(0, win) + i);
   return (
-    <div className="pad pad-simple" data-screen-label="Entry pad">
+    <div className="pad pad-simple">
       <div className="pad-now">
         <div className="pad-now-row">
           <div className="pad-now-eyebrow">{existing ? 'Correcting' : 'Now up'} · Attempt {target.round + 1} of {flight.rounds}</div>
@@ -186,7 +186,7 @@ function EntryPadVert({ units, event, flight }) {
   });
 
   return (
-    <div className="pad" data-screen-label="Bar entry pad">
+    <div className="pad">
       <div className="pad-now">
         <div className="pad-now-eyebrow">{athlete ? 'Now attempting · try ' + (curStr.length + 1) + ' of 3' : 'Height complete'}</div>
         <div className="pad-now-name">{athlete ? athlete.name : 'Raise the bar'}</div>
@@ -262,7 +262,7 @@ function SchoolsCard({ state }) {
   const schools = Object.keys(counts).sort((a, b) => a.localeCompare(b));
   const first = state.meet.teamColors || {}, second = state.meet.teamColors2 || {};
   return (
-    <div className="setup-card" data-screen-label="Schools">
+    <div className="setup-card">
       <h3 className="setup-title">Schools</h3>
       <p className="lock-dek" style={{ margin: 0 }}>
         Pick up to 2 colors per school. Color 1 is used for the school’s name on results and the Display, and is lightened or darkened where needed to stay readable. With 2 colors, both also show as a small flag beside the name.
@@ -309,7 +309,7 @@ function FinalsCard({ event }) {
   else if (!total) status = 'Add athletes to start.';
   else status = 'Finals start automatically when ' + (pending.length === event.flights.length && event.flights.length > 1 ? 'every flight finishes' : pending.map(f => f.name).join(' and ') + (pending.length === 1 ? ' finishes' : ' finish')) + ' 3 attempts.';
   return (
-    <div className="setup-card" data-screen-label="Attempt format">
+    <div className="setup-card">
       <h3 className="setup-title">Attempt format — {event.name}</h3>
       <div className="fmt-seg">
         <button type="button" className={fmt === 'final3' ? 'on' : ''} aria-pressed={fmt === 'final3'} disabled={locked}
@@ -344,7 +344,7 @@ function FinalsCard({ event }) {
 function JumpOrderCard({ event }) {
   const five = event.vertFormat === 'five-alive';
   return (
-    <div className="setup-card" data-screen-label="Jump order">
+    <div className="setup-card">
       <h3 className="setup-title">Jump order — {event.name}</h3>
       <div className="fmt-seg">
         <button type="button" className={five ? '' : 'on'} aria-pressed={!five} onClick={() => S.setVertFormat(event.id, 'standard')}>
@@ -420,7 +420,7 @@ function SetupTab({ state, units, event, flight, eventId, flightId, onDeleteMeet
   };
 
   return (
-    <div data-screen-label="Setup">
+    <div>
       <SetupGuide state={state} />
       <div className="setup-card">
         <h3 className="setup-title">Meet access code</h3>
@@ -751,7 +751,7 @@ function OfficialApp() {
   const target = flight.type === 'horizontal' ? (override || queue[0] || null) : null;
 
   return (
-    <div data-screen-label="Officials view">
+    <div>
       <AppTop kicker="Officials · Scoring" live meet={state.meet} after={<React.Fragment>
         <a
           className="btn-display" target="_blank" rel="noopener" onClick={() => S.openMeet(state.meet.id)}

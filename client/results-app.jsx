@@ -6,7 +6,7 @@ import { eventStatus } from '../shared/flights.js';
 import { store as S, boot } from './store.js';
 import { US_STATES } from '../shared/us-states.js';
 import { distinct } from './places.js';
-import { useMeetState, ThemeToggle, DirectorLink, AutoNote, SiteFooter, PLACE_LABELS } from './shared-ui.jsx';
+import { useMeetState, PageTop, AutoNote, SiteFooter, PLACE_LABELS } from './shared-ui.jsx';
 
 // ── Meet list ───────────────────────────────────────────────────
 function meetTime(m) {
@@ -100,17 +100,8 @@ function MeetList() {
   const title = !view.list ? 'Meet results' : shared && shared.school ? shared.school + ' meets' : 'Shared meets';
   const waiting = view.list && !shared;
   return (
-    <div data-screen-label="Meet list">
-      <header className="app-top">
-        <div className="app-top-inner">
-          <div className="app-top-bar">
-            <a className="app-top-kicker ml-home" href="index.html">← Home</a>
-            <div className="app-top-actions"><DirectorLink /><ThemeToggle /></div>
-          </div>
-          <h1 className="app-top-title">{title}</h1>
-          <div className="app-top-meta"><span>{view.list ? <a href="results.html">See every meet</a> : 'Pick a meet to follow its field events live.'}</span></div>
-        </div>
-      </header>
+    <div>
+      <PageTop title={title}>{view.list ? <a href="results.html">See every meet</a> : 'Pick a meet to follow its field events live.'}</PageTop>
       <main className="app-shell">
         <form className="mf" role="search" aria-label="Find a meet" onSubmit={e => e.preventDefault()}>
           <div className="mf-top">

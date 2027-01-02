@@ -167,6 +167,19 @@ export function Problems({ list }) {
   );
 }
 
+// What is about to be added. children(item) draws one row.
+export function ReadyList({ heads, list, children }) {
+  return (
+    <div className="ri-list" tabIndex={0} role="region" aria-label="Athletes ready to add">
+      <table>
+        <thead><tr>{heads.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{list.slice(0, 300).map(children)}</tbody>
+      </table>
+      {list.length > 300 && <p>And {list.length - 300} more.</p>}
+    </div>
+  );
+}
+
 export function RosterImport({ state, event, units }) {
   const [source, setSource] = React.useState('');
   const [table, setTable] = React.useState(null); // rows being reviewed
@@ -229,15 +242,9 @@ function Review({ table, state, event, units, onCancel, onDone }) {
       {entries.length > 0 && (
         <div>
           <h4 className="ri-h">Ready to add</h4>
-          <div className="ri-list" tabIndex={0} role="region" aria-label="Athletes ready to add">
-            <table>
-              <thead><tr><th scope="col">Name</th><th scope="col">School</th><th scope="col">Event</th><th scope="col">Seed</th><th scope="col">Bib</th></tr></thead>
-              <tbody>{entries.slice(0, 300).map(e => (
-                <tr key={e.row}><td>{e.name}</td><td>{e.team || '—'}</td><td>{[eventName(e), flightName(e)].filter(Boolean).join(', ')}</td><td className="ri-seed">{e.seedM ? M.fmtMark(e.seedM, units) : '—'}</td><td>{e.bib || '—'}</td></tr>
-              ))}</tbody>
-            </table>
-            {entries.length > 300 && <p>And {entries.length - 300} more.</p>}
-          </div>
+          <ReadyList heads={['Name', 'School', 'Event', 'Seed', 'Bib']} list={entries}>{e => (
+            <tr key={e.row}><td>{e.name}</td><td>{e.team || '—'}</td><td>{[eventName(e), flightName(e)].filter(Boolean).join(', ')}</td><td className="ri-seed">{e.seedM ? M.fmtMark(e.seedM, units) : '—'}</td><td>{e.bib || '—'}</td></tr>
+          )}</ReadyList>
         </div>
       )}
       {!!state.meet.initials && <p className="lock-dek" style={{ margin: 0 }}>This meet shows initials, so names are shortened when they are saved.</p>}

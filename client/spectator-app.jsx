@@ -67,7 +67,7 @@ function SpectatorApp() {
   const anyLive = state.events.some(e => eventStatus(e) === 'live');
 
   return (
-    <div className={'pulse-on'} data-screen-label="Spectator view">
+    <div className="pulse-on">
       <AppTop kicker={anyLive ? 'Live results' : 'Results'} live={anyLive} meet={state.meet}>
         <SegUnits units={units} onChange={setUnits} />
         <button type="button" className="btn-officials" aria-haspopup="dialog" onClick={() => setOfficials(true)}>

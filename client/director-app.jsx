@@ -9,7 +9,7 @@ import { SuggestField, StateField } from './place-fields.jsx';
 import { Captcha } from './captcha.jsx';
 import { RosterCard, RosterPage } from './team-roster.jsx';
 import { Guide, GuideAgain } from './guide.jsx';
-import { useMeetState, useDirector, ThemeToggle, SiteFooter, Face } from './shared-ui.jsx';
+import { useMeetState, useDirector, PageTop, SiteFooter, Face } from './shared-ui.jsx';
 
 // Create a meet sends people here to sign in first; this says where to return.
 const AFTER_LOGIN = 'fel-after-login';
@@ -473,24 +473,12 @@ function DirectorApp() {
   }, []);
   const forgot = e => { setEmail(e || ''); setView('forgot'); };
   return (
-    <div data-screen-label="Meet directors">
-      <header className="app-top">
-        <div className="app-top-inner">
-          <div className="app-top-bar">
-            <a className="app-top-kicker ml-home" href="index.html">← Home</a>
-            <div className="app-top-actions">
-              {user && <button type="button" className="btn-officials" onClick={() => auth.signOut()}>Sign out</button>}
-              <ThemeToggle />
-            </div>
-          </div>
-          <h1 className="app-top-title">{user ? 'Hi, ' + (user.displayName || user.name.split(' ')[0]) : 'Meet directors'}</h1>
-          <div className="app-top-meta">
-            <span>{user
+    <div>
+      <PageTop title={user ? 'Hi, ' + (user.displayName || user.name.split(' ')[0]) : 'Meet directors'} actions={user && <button type="button" className="btn-officials" onClick={() => auth.signOut()}>Sign out</button>}>
+        {user
               ? [user.school, [user.city, user.state].filter(Boolean).join(', ')].filter(Boolean).join('  |  ') || user.email
-              : 'Sign in to create meets and score them without a code.'}</span>
-          </div>
-        </div>
-      </header>
+              : 'Sign in to create meets and score them without a code.'}
+      </PageTop>
       <main className="app-shell">{note && <p className="dir-card dir-note-top" role="status">{note}</p>}{view === 'reset' ? <NewPassword token={link.token} onDone={() => { setView(''); setNote('Your password was changed.'); }} onForgot={() => forgot('')} /> : view === 'forgot' ? <Forgot start={email} onBack={() => setView('')} /> : user && onRoster && !user.unverified ? <RosterPage key={user.id} user={user} /> : user ? <React.Fragment>{user.admin && (
         <section className="dir-card" aria-labelledby="dir-admin-title">
           <div className="dir-card-head">

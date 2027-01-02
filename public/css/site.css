@@ -8,7 +8,6 @@
 .site-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-700); text-underline-offset: 3px; }
 
 /* Setup, Director page and Create a meet */
-.roster-line { flex-wrap: wrap; }
 .roster-hide { margin-left: auto; min-height: 32px; padding: 0 10px; border: 1px solid var(--ink-200); border-radius: 4px; background: none; color: var(--ink-700); font: 600 12px var(--font-body); cursor: pointer; }
 .roster-hide:hover { border-color: var(--ink-700); }
 .roster-hide.is-armed { background: #c62828; border-color: #c62828; color: #fff; }
@@ -164,7 +163,7 @@
 .qr-tip { margin: 16px 0 48px; font-size: 14px; color: var(--ink-500); }
 @media print {
   .qr-page .page-bar, .qr-page .qr-tabs, .qr-page .qr-tip { display: none; }
-  .qr-page { max-width: none; margin: 0; padding: 0; background: #fff; } body:has(.qr-page) { background: #fff; }
+  .qr-page { max-width: none; margin: 0; background: #fff; } body:has(.qr-page) { background: #fff; }
   .qr-card { margin: 0; border: 0; } .qr-card svg { width: 5.5in; max-width: 100%; }
 }
 

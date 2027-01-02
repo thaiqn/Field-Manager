@@ -12,7 +12,7 @@ function toHex({ h, s, v }) {
   return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 // "0af", "#00AAFF" and "00aaff" all work. Anything else is null.
-export function parseHex(text) {
+function parseHex(text) {
   const t = text.trim().replace(/^#/, '');
   if (/^[0-9a-f]{3}$/i.test(t)) return '#' + [...t].map(c => c + c).join('').toUpperCase();
   return /^[0-9a-f]{6}$/i.test(t) ? '#' + t.toUpperCase() : null;

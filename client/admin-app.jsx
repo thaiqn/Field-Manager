@@ -3,7 +3,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
 import { boot } from './store.js';
-import { useDirector, ThemeToggle, DirectorLink, SiteFooter, ConfirmButton } from './shared-ui.jsx';
+import { useDirector, PageTop, SiteFooter, ConfirmButton } from './shared-ui.jsx';
 
 const day = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
@@ -255,16 +255,8 @@ function Give({ meet, users, busy, onGive }) {
 function AdminApp() {
   const user = useDirector();
   return (
-    <div data-screen-label="Site admin">
-      <header className="app-top">
-        <div className="app-top-inner">
-          <div className="app-top-bar">
-            <a className="app-top-kicker ml-home" href="index.html">← Home</a>
-            <div className="app-top-actions"><DirectorLink /><ThemeToggle /></div>
-          </div>
-          <h1 className="app-top-title">Site admin</h1>
-        </div>
-      </header>
+    <div>
+      <PageTop title="Site admin" />
       <main className="app-shell">
         {user && user.admin ? <Panel key={user.id} /> : <div className="empty-note">This page is only for site admins. {!user && <a href="director.html">Sign in</a>}</div>}
         <SiteFooter />

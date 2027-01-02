@@ -1,4 +1,25 @@
-/* landing.css: the home page only, which is always light. Colours and type come from the shared styles in home.css. */
+/* landing.css: the home page only, which is always light. Colours and type come from the shared styles in app.css. */
+.wrap-narrow {
+  max-width: var(--page-max, 760px);
+  margin: 0 auto;
+  padding: 0 var(--page-pad, 24px);
+}
+.hero-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hero-director {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sb-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hero-director:hover {
+  text-decoration-thickness: 2px;
+}
 .landing { --gold: #FDB814; font-family: var(--font-body); color: var(--ink-900); background: var(--sb-bg); overflow-x: clip; }
 html:has(.landing) { scroll-behavior: smooth; scroll-padding-top: 76px; }
 .landing :where(h1, h2, h3, p, ul, ol, dl, dd, figure) { margin: 0; padding: 0; }
@@ -149,7 +170,6 @@ html:has(.landing) { scroll-behavior: smooth; scroll-padding-top: 76px; }
 @media (max-width: 480px) {
   .lp-logo { font-size: 15px; gap: 8px; }
   .lp-nav-in { gap: 10px; }
-  .lp-nav .hero-links { gap: 10px; }
   .lp-cta .lp-btn { flex: 1 1 100%; }
 }
 @media (max-width: 370px) {

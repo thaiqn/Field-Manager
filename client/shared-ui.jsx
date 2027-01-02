@@ -250,6 +250,21 @@ function AppTop({ kicker, live, meet, children, after }) {
     </header>
   );
 }
+// The top of pages that aren't about one meet.
+function PageTop({ title, actions = <DirectorLink />, children }) {
+  return (
+    <header className="app-top">
+      <div className="app-top-inner">
+        <div className="app-top-bar">
+          <a className="app-top-kicker ml-home" href="index.html">← Home</a>
+          <div className="app-top-actions">{actions}<ThemeToggle /></div>
+        </div>
+        <h1 className="app-top-title">{title}</h1>
+        {children && <div className="app-top-meta"><span>{children}</span></div>}
+      </div>
+    </header>
+  );
+}
 // Tap once to arm, tap again within 5 seconds to do it. Used instead of pop-up confirmations.
 function ConfirmButton({ className, armedLabel, onConfirm, disabled, children, ...rest }) {
   const [armed, setArmed] = React.useState(false);
@@ -385,83 +400,66 @@ function justInWhat(hold, units) {
   return e.t === 'foul' ? 'Foul' : e.t === 'pass' ? 'Pass' : M.fmtMark(e.v, units);
 }
 
-function HeroCard({ flight, event, units, queue, ranked, justIn }) {
-  if (justIn) return <JustInCard flight={flight} event={event} units={units} queue={queue} ranked={ranked} hold={justIn} />;
-  if (!queue.length) return null;
-  const { athleteId, round } = queue[0];
-  const a = athleteById(flight, athleteId);
-  if (!a) return null;
-  const row = ranked.find(r => r.athlete.id === athleteId);
-  const bi = bestIdxOf(flight.marks[athleteId]);
-  const atts = [];
-  for (let i = 0; i < flight.rounds; i++) {
-    const entry = (flight.marks[athleteId] || [])[i];
-    atts.push(attInfo(entry, i, bi, units, i === round));
-  }
-  const [deck, hold] = upcomingAthletes(flight, queue, 2);
+// What a distance event's main card shows: the mark just saved while it is held, otherwise who is up now.
+function horizNow(flight, queue, ranked, just, units) {
+  const at = just || queue[0], athlete = at && athleteById(flight, at.athleteId);
+  if (!athlete) return null;
+  const row = ranked.find(r => r.athlete.id === athlete.id), has = !!row && row.best != null;
+  const newBest = just && just.entry.t === 'mark' && bestIdxOf(flight.marks[athlete.id]) === just.round;
+  return {
+    athlete, row, round: at.round,
+    note: !has ? 'No mark yet' : !just ? 'Best Mark Today · ' + ordinal(row.place)
+      : newBest ? 'New best today · now ' + ordinal(row.place) : 'Best today ' + M.fmtMark(row.best, units) + ' · ' + ordinal(row.place),
+    mark: just ? justInWhat(just, units) : has ? M.fmtMark(row.best, units) : '—',
+    markClass: just ? ' justin-mark is-' + just.entry.t : '',
+  };
+}
+function JustInLabel({ children }) {
+  return <span className="justin-k"><span className="justin-dot" aria-hidden="true" />Just in · {children}</span>;
+}
+// One athlete's attempts in a distance event. nowRound: the one being taken. justIdx: the one just saved.
+function AttemptCells({ flight, athleteId, units, nowRound, justIdx }) {
+  const marks = flight.marks[athleteId] || [], best = bestIdxOf(marks);
+  return Array.from({ length: flight.rounds }, (_, i) => {
+    const x = attInfo(marks[i], i, best, units, i === nowRound);
+    return <span key={i} className={x.cls + (flight.finals && i < 3 ? ' va-att-prelim' : '') + (i === justIdx ? ' justin-cell' : '')}><AttText x={x} /></span>;
+  });
+}
+// One athlete's three tries at a height.
+function TryCells({ tries, live, justIdx }) {
+  return [0, 1, 2].map(i => {
+    const r = tries[i], now = i === justIdx ? ' justin-cell' : '';
+    if (r === 'X') return <span key={i} className={'va-att is-foul' + now}><span aria-hidden="true">X</span><span className="sr-only">miss</span></span>;
+    if (r === 'O') return <span key={i} className={'va-att is-best' + now}>O</span>;
+    if (live && i === tries.length) return <span key={i} className="va-att is-now">- Now -<span className="sr-only"> attempt in progress</span></span>;
+    return <span key={i} className="va-att is-pending"><span className="sr-only">not taken</span></span>;
+  });
+}
+
+function HeroCard({ flight, units, queue, ranked, just }) {
+  const now = horizNow(flight, queue, ranked, just, units);
+  if (!now) return null;
+  const { athlete, round } = now, [deck, hold] = upcomingAthletes(flight, queue, 2, just ? athlete.id : undefined);
   return (
-    <div className="vc-hero-wrap" data-comment-anchor="hero-card">
+    <div className={'vc-hero-wrap' + (just ? ' is-justin' : '')} key={just ? just.ts : 'now'}>
       <div className="vc-hero">
         <div className="vc-hero-top">
-          <span>Up Now · Attempt {round + 1} of {flight.rounds}</span>
-          <span>{row && row.best != null ? 'Best Mark Today · ' + ordinal(row.place) : 'No mark yet'}</span>
+          {just ? <JustInLabel>Attempt {round + 1} of {flight.rounds}</JustInLabel> : <span>Up Now · Attempt {round + 1} of {flight.rounds}</span>}
+          <span>{now.note}</span>
         </div>
         <div className="vc-hero-row">
           <div className="vc-hero-id">
-            <div className="vc-hero-name">{a.name}</div>
-            <div className="vc-hero-team"><strong>{a.team}</strong> · Seed {M.fmtMark(a.seedM, units)}</div>
+            <div className="vc-hero-name">{athlete.name}</div>
+            <div className="vc-hero-team"><strong>{athlete.team}</strong> · Seed {M.fmtMark(athlete.seedM, units)}</div>
           </div>
-          <div className="vc-hero-mark">{row && row.best != null ? M.fmtMark(row.best, units) : '—'}</div>
+          <div className={'vc-hero-mark' + now.markClass} aria-live={just ? 'polite' : undefined}>{now.mark}</div>
         </div>
-        <div className="vc-hero-atts va-atts">
-          {atts.map((x, i) => <span key={i} className={x.cls + (flight.finals && i < 3 ? ' va-att-prelim' : '')}><AttText x={x} /></span>)}
-        </div>
+        <div className="vc-hero-atts va-atts"><AttemptCells flight={flight} athleteId={athlete.id} units={units} nowRound={just ? null : round} justIdx={just ? round : null} /></div>
+        {just && <JustInBar hold={just} />}
       </div>
       <div className="hero-next">
         <NextCell label="On Deck" athlete={deck} />
         <NextCell label="On Hold" athlete={hold} />
-      </div>
-    </div>
-  );
-}
-
-function JustInCard({ flight, event, units, queue, ranked, hold }) {
-  const a = athleteById(flight, hold.athleteId);
-  if (!a) return null;
-  const row = ranked.find(r => r.athlete.id === a.id);
-  const marks = flight.marks[a.id] || [];
-  const bi = bestIdxOf(marks);
-  const isBest = hold.entry.t === 'mark' && bi === hold.round;
-  const [deck, holdA] = upcomingAthletes(flight, queue, 2, a.id);
-  const what = justInWhat(hold, units);
-  const sub = hold.entry.t !== 'mark'
-    ? (row && row.best != null ? 'Best today ' + M.fmtMark(row.best, units) + ' · ' + ordinal(row.place) : 'No mark yet')
-    : isBest ? 'New best today · now ' + ordinal(row.place) : 'Best today ' + M.fmtMark(row.best, units) + ' · ' + ordinal(row.place);
-  return (
-    <div className="vc-hero-wrap is-justin" data-comment-anchor="hero-card" key={hold.ts}>
-      <div className="vc-hero">
-        <div className="vc-hero-top">
-          <span className="justin-k"><span className="justin-dot" aria-hidden="true" />Just in · Attempt {hold.round + 1} of {flight.rounds}</span>
-          <span>{sub}</span>
-        </div>
-        <div className="vc-hero-row">
-          <div className="vc-hero-id">
-            <div className="vc-hero-name">{a.name}</div>
-            <div className="vc-hero-team"><strong>{a.team}</strong> · Seed {M.fmtMark(a.seedM, units)}</div>
-          </div>
-          <div className={'vc-hero-mark justin-mark is-' + hold.entry.t} aria-live="polite">{what}</div>
-        </div>
-        <div className="vc-hero-atts va-atts">
-          {Array.from({ length: flight.rounds }).map((_, i) => {
-            const x = attInfo(marks[i], i, bi, units, false);
-            return <span key={i} className={x.cls + (flight.finals && i < 3 ? ' va-att-prelim' : '') + (i === hold.round ? ' justin-cell' : '')}><AttText x={x} /></span>;
-          })}
-        </div>
-        <JustInBar hold={hold} />
-      </div>
-      <div className="hero-next">
-        <NextCell label="On Deck" athlete={deck} />
-        <NextCell label="On Hold" athlete={holdA} />
       </div>
     </div>
   );
@@ -614,7 +612,7 @@ function HorizBoard({ star, event, flight, units, showHero, lastChange, interact
     : 'Prelims · top ' + (event.finalsSize || 9) + ' advance to finals';
 
   return (
-    <div className={'board' + placesClass(rows)} data-screen-label={event.name + ' board'}>
+    <div className={'board' + placesClass(rows)}>
       <BoardHead
         status={status}
         eyebrow={combined ? (status === 'live' ? 'Live · Combined standings' : 'Combined standings') : status === 'live' ? 'Live · Round ' + (curRound + 1) + ' of ' + flight.rounds : 'Upcoming'}
@@ -623,7 +621,7 @@ function HorizBoard({ star, event, flight, units, showHero, lastChange, interact
       />
 
       {!combined && showHero && (status === 'live' || hold) && (
-        <HeroCard flight={flight} event={event} units={units} queue={queue} ranked={ranked} justIn={hold} />
+        <HeroCard flight={flight} units={units} queue={queue} ranked={ranked} just={hold} />
       )}
 
       {!combined && !showHero && status === 'live' && now && (
@@ -784,7 +782,7 @@ function VertBoard({ star, event, flight, units, lastChange, showHero, view: vie
   const fa = fiveAliveInfo(flight, status);
 
   return (
-    <div className={'board' + placesClass(rows)} data-screen-label={event.name + ' board'} style={{ '--hj-cols': flight.heights.length }}>
+    <div className={'board' + placesClass(rows)} style={{ '--hj-cols': flight.heights.length }}>
       <BoardHead
         status={status}
         eyebrow={status === 'live' ? 'Live · ' + (flight.fiveAlive ? '5-alive · ' : '') + 'Bar at ' + M.fmtHeight(flight.heights[cur], units) : 'Upcoming'}
@@ -806,11 +804,11 @@ function VertBoard({ star, event, flight, units, lastChange, showHero, view: vie
         const nowQ = q[0];
         const barTxt = M.fmtHeight(flight.heights[hIdx], units);
         return (
-          <div className={'vc-hero-wrap' + (vHold ? ' is-justin' : '')} data-comment-anchor="hj-hero-card" key={vHold ? vHold.ts : 'now'}>
+          <div className={'vc-hero-wrap' + (vHold ? ' is-justin' : '')} key={vHold ? vHold.ts : 'now'}>
             <div className="vc-hero">
               <div className="vc-hero-top">
                 {vHold
-                  ? <span className="justin-k"><span className="justin-dot" aria-hidden="true" />Just in · Attempt {tries.length || 1} of 3 at {barTxt}</span>
+                  ? <JustInLabel>Attempt {tries.length || 1} of 3 at {barTxt}</JustInLabel>
                   : <span>Up Now · Attempt {nowQ ? nowQ.attempt : tries.length + 1} of 3</span>}
                 <span>{heroRow && heroRow.best != null ? 'Cleared ' + M.fmtHeight(heroRow.best, units) + (vHold ? ' · ' + ordinal(heroRow.place) : '') : 'No height cleared yet'}</span>
               </div>
@@ -827,14 +825,7 @@ function VertBoard({ star, event, flight, units, lastChange, showHero, view: vie
                 </div>
               </div>
               <div className="vc-hero-atts va-atts hj-tries" aria-label={'Attempts at ' + barTxt}>
-                {[0, 1, 2].map(i => {
-                  const r = tries[i];
-                  const nw = vHold && i === tries.length - 1 ? ' justin-cell' : '';
-                  if (r === 'X') return <span key={i} className={'va-att is-foul' + nw}><span aria-hidden="true">X</span><span className="sr-only">miss</span></span>;
-                  if (r === 'O') return <span key={i} className={'va-att is-best' + nw}>O</span>;
-                  if (!vHold && i === tries.length) return <span key={i} className="va-att is-now is-live">- Now -<span className="sr-only"> attempt in progress</span></span>;
-                  return <span key={i} className="va-att is-pending"><span className="sr-only">not taken</span></span>;
-                })}
+                <TryCells tries={tries} live={!vHold} justIdx={vHold ? tries.length - 1 : null} />
               </div>
               {vHold && <JustInBar hold={vHold} />}
             </div>
@@ -912,6 +903,6 @@ function VertBoard({ star, event, flight, units, lastChange, showHero, view: vie
 export {
   useMeetState, useUnits, flightStatus, eventStatus, horizQueue, athleteById,
   SiteFooter, ConfirmButton, PLACE_LABELS, useDirector, DirectorLink, Face, OfficialsDialog, AutoNote, fiveAliveInfo, AliveTag,
-  AppTop, ThemeToggle, SegUnits, Chips, Badge, Badges, attInfo, bestIdxOf, HeroCard, HorizBoard, VertBoard,
-  useJustIn, JustInBar, justInWhat, LINGER_MS, finalsFlight, eventFlights, finalistIds, teamColor, TeamName, TeamFlag, readableOn, TEAM_BG, contrast, hexToRgb, upcomingAthletes, combineFlights, canCombine, BOARD_SORTS, ordinal,
+  AppTop, PageTop, ThemeToggle, SegUnits, Chips, Badges, HorizBoard, VertBoard,
+  useJustIn, JustInBar, JustInLabel, justInWhat, horizNow, AttemptCells, TryCells, finalsFlight, eventFlights, teamColor, TeamName, TeamFlag, readableOn, TEAM_BG, upcomingAthletes, combineFlights, canCombine, ordinal,
 };

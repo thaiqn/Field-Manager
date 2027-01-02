@@ -108,7 +108,7 @@ export function listEvents(table, { header, columns }, events) {
   });
   return [...found.values()];
 }
-export const eventKey = (label, who) => squash(who) + '|' + squash(label);
+const eventKey = (label, who) => squash(who) + '|' + squash(label);
 
 // ── Athletes ──────────────────────────────────────────────────
 export const person = raw => {

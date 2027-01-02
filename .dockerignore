@@ -5,6 +5,4 @@ public/js
 test
 .git
 fly.toml
-chats
-project
 fly.demo.toml

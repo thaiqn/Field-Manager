@@ -40,7 +40,7 @@ export function useFollow(state) {
 }
 
 // What this athlete does next in one event. -> { text, now }
-export function nextFor(event, flight, id, units) {
+function nextFor(event, flight, id, units) {
   const status = flightStatus(flight);
   if (status === 'upcoming') return { text: eventStatus(event) === 'upcoming' ? 'Not started' : flight.name + ' hasn’t started' };
   const vert = flight.type === 'vertical', bar = vert && M.fmtHeight(flight.heights[flight.curHeightIdx], units);

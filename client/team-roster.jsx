@@ -3,7 +3,7 @@ import React from 'react';
 import { auth } from './auth.js';
 import { EVENT_NAMES } from '../shared/events.js';
 import { GENDERS, TEAM_LEVELS, TEAM_COLUMNS, guessTeamColumns, readTeam } from '../shared/team.js';
-import { ListSource, ListColumns, Problems, plural } from './roster.jsx';
+import { ListSource, ListColumns, Problems, ReadyList, plural } from './roster.jsx';
 import { ConfirmButton } from './shared-ui.jsx';
 
 const GROUPS = GENDERS.flatMap(gender => TEAM_LEVELS.map(level => ({ id: gender + level, label: `${gender} ${level === 'JV' ? level : level.toLowerCase()}`, gender, level })));
@@ -119,10 +119,9 @@ function ReviewList({ table, team, onAdd, onCancel }) {
       {r.athletes.length > 0 && (
         <div>
           <h4 className="ri-h">Ready to add</h4>
-          <div className="ri-list" tabIndex={0} role="region" aria-label="Athletes ready to add"><table>
-            <thead><tr><th scope="col">Name</th><th scope="col">Gender</th><th scope="col">Level</th><th scope="col">Events</th><th scope="col">Bib</th></tr></thead>
-            <tbody>{r.athletes.slice(0, 300).map(a => <tr key={a.row}><td>{a.name}</td><td>{a.gender || '?'}</td><td>{a.level || '?'}</td><td>{a.events.join(', ') || '—'}</td><td>{a.bib || '—'}</td></tr>)}</tbody>
-          </table>{r.athletes.length > 300 && <p>And {r.athletes.length - 300} more.</p>}</div>
+          <ReadyList heads={['Name', 'Gender', 'Level', 'Events', 'Bib']} list={r.athletes}>{a => (
+            <tr key={a.row}><td>{a.name}</td><td>{a.gender || '?'}</td><td>{a.level || '?'}</td><td>{a.events.join(', ') || '—'}</td><td>{a.bib || '—'}</td></tr>
+          )}</ReadyList>
           {none > 0 && <p className="rs-note" style={{ margin: '8px 0 0' }}>{plural(none, 'athlete')} without a field event. You can add events later with Edit.</p>}
         </div>
       )}

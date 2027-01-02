@@ -71,7 +71,7 @@ function eRecord({ evNum, ev, flightIdx, flightName, row, units }) {
   f[26] = g;                                   // athlete gender
   f[28] = clean(a.team, 4).toUpperCase();      // team code
   f[29] = clean(a.team, 25);                   // team name
-  f[32] = /^.{1,5}$/.test(a.bib) && a.bib !== '—' ? clean(a.bib, 5) : ''; // Hy-Tek allows 5 characters;                    // competitor #
+  f[32] = /^.{1,5}$/.test(a.bib) && a.bib !== '—' ? clean(a.bib, 5) : ''; // competitor #, which Hy-Tek keeps to 5 characters
   return f.slice(1).join(';');
 }
 
@@ -123,15 +123,13 @@ function buildResults(state, units) {
 }
 
 function download(state, units) {
-  const text = buildResults(state, units);
-  const blob = new Blob([text], { type: 'text/plain' });
+  const blob = new Blob([buildResults(state, units)], { type: 'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = state.meet.name.replace(/[^\w]+/g, '-').toLowerCase() + '-hytek-results.txt';
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  return text;
 }
 
-export const hytek = { buildResults, download, hyMark, eventCode };
+export const hytek = { buildResults, download };

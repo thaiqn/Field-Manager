@@ -27,10 +27,9 @@ const MAX_MEETS_PER_DIRECTOR = 200;
 function limiter(max, windowMs, message) {
   const seen = new Map();
   const live = (ip, now) => { for (const [k, v] of seen) if (now - v.start > windowMs) seen.delete(k); return seen.get(ip); };
-  return {
-    check(ip) { const s = live(ip, Date.now()); if (s && s.n >= max) throw new OpError(message, 429); },
-    count(ip) { const now = Date.now(), s = live(ip, now); if (s) s.n++; else seen.set(ip, { start: now, n: 1 }); },
-  };
+  const check = ip => { const s = live(ip, Date.now()); if (s && s.n >= max) throw new OpError(message, 429); };
+  const count = ip => { const now = Date.now(), s = live(ip, now); if (s) s.n++; else seen.set(ip, { start: now, n: 1 }); };
+  return { check, count, use(ip) { check(ip); count(ip); } };
 }
 
 export async function createServer({ dataDir, demo = false, demoId, temporary = false, mailer = new Mailer() }) {
@@ -65,7 +64,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     if (req.method === 'POST' && !req.is('application/json')) throw new OpError('Send JSON', 415);
     next();
   });
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '64kb' }), (req, res, next) => { req.body ||= {}; next(); });
 
   const ip = req => (process.env.FLY_APP_NAME && req.get('fly-client-ip')) || req.socket.remoteAddress;
   // A whole school can share one Wi-Fi address, so these leave room for honest typos.
@@ -96,10 +95,10 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   const toReview = () => {
     const theirs = new Map();
     for (const r of meets.values()) if (r.ownerId) theirs.set(r.ownerId, [...(theirs.get(r.ownerId) || []), r]);
-    return accounts.storage.users().filter(u => !u.admin && !u.banned && !u.unverified)
+    return storage.users().filter(u => !u.admin && !u.banned && !u.unverified)
       .map(u => ({ id: u.id, why: fresh(u, findings(u, theirs.get(u.id) || [])) })).filter(x => x.why.length);
   };
-  const appeals = () => accounts.storage.users().filter(u => u.banned && u.appeal && !u.appeal.declined);
+  const appeals = () => storage.users().filter(u => u.banned && u.appeal && !u.appeal.declined);
   const isSchool = u => schoolEmail(u.email, storage.trusted());
   const meetsOf = id => [...meets.values()].filter(r => r.ownerId === id);
   const hasMarks = s => s.events.some(e => e.flights.some(f => [...Object.values(f.marks || {}), ...Object.values(f.attempts || {})].some(x => Object.values(x).some(Boolean))));
@@ -119,7 +118,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   };
   const me = u => ({
     user: publicUser(u) || null,
-    owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
+    owned: u ? meetsOf(u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
     demo: demo ? { ...DEMO_LOGIN, ...(demoId && { id: demoId }) } : null, // id: lets a second phone join this visitor's copy
     ...(u && !demo && { limit: { left: meetsLeft(u), perDay: MEETS_A_DAY, days: LIMIT_DAYS } }), // new meets today
     mail: mailer.on, // confirmation emails and "Forgot password?" are on
@@ -137,7 +136,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   app.post('/api/appeal', (req, res) => {
     const u = accounts.sessionAny(req.get('cookie'));
     if (!u || !u.banned) throw new OpError('Sign in first.', 401);
-    res.json({ ...me(null), banned: banInfo(accounts.appeal(u.id, (req.body || {}).text)) });
+    res.json({ ...me(null), banned: banInfo(accounts.appeal(u.id, req.body.text)) });
   });
   const signedIn = (res, u) => {
     res.set('Set-Cookie', accounts.cookie(accounts.session(u)));
@@ -155,29 +154,29 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     res.json(me(u));
   });
   app.post('/api/account/confirm', (req, res) => {
-    signInTries.check(ip(req)); signInTries.count(ip(req));
-    accounts.confirmEmail((req.body || {}).token);
+    signInTries.use(ip(req));
+    accounts.confirmEmail(req.body.token);
     res.json(me(user(req)));
   });
   // Answers the same, just as fast, whether or not the address has an account.
   app.post('/api/password/forgot', (req, res) => {
     needMail();
-    mailsFrom.check(ip(req)); mailsFrom.count(ip(req));
-    const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
+    mailsFrom.use(ip(req));
+    const email = String(req.body.email || '').trim().toLowerCase().slice(0, 200);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new OpError('Enter a valid email address.');
-    const u = accounts.storage.users().find(x => x.email === email);
-    mailsTo.check(email); mailsTo.count(email);
+    const u = storage.users().find(x => x.email === email);
+    mailsTo.use(email);
     if (u && !u.banned) setImmediate(() => sendLink('reset', u));
     res.json({ ok: true });
   });
   app.post('/api/password/reset', async (req, res) => {
-    signInTries.check(ip(req)); signInTries.count(ip(req));
-    signedIn(res, await accounts.resetByLink((req.body || {}).token, (req.body || {}).password));
+    signInTries.use(ip(req));
+    signedIn(res, await accounts.resetByLink(req.body.token, req.body.password));
   });
   app.post('/api/signup', async (req, res) => {
     if (demo) throw new OpError('This is a demo, so you can’t make a real account here. Use the demo account.', 403);
     signUps.check(ip(req));
-    const b = req.body || {}, giveBack = captcha.take(b.captcha), school = schoolEmail(String(b.email || '').trim().toLowerCase(), storage.trusted());
+    const b = req.body, giveBack = captcha.take(b.captcha), school = schoolEmail(String(b.email || '').trim().toLowerCase(), storage.trusted());
     // Counted before anything slow, so sign-ups sent at the same moment all count. School addresses don't: a whole staff can join at once.
     const join = { ip: ip(req), at: Date.now() }, signUp = { nearby: school ? 1 : nearby(join.ip), ...(b.website && { trap: true }) };
     if (!school) joined.push(join);
@@ -189,19 +188,18 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     signedIn(res, u);
   });
   app.post('/api/signin', async (req, res) => {
-    signInTries.check(ip(req));
-    signInTries.count(ip(req));
-    signedIn(res, await accounts.signIn((req.body || {}).email, (req.body || {}).password));
+    signInTries.use(ip(req));
+    signedIn(res, await accounts.signIn(req.body.email, req.body.password));
   });
   app.post('/api/signout', (req, res) => res.set('Set-Cookie', accounts.cookie('')).json(me(null)));
   app.post('/api/profile', (req, res) => {
-    const old = needUser(req), u = accounts.updateProfile(old.id, req.body || {}), banned = autoBan(u.id, findings(u, []), findings(old, []));
+    const old = needUser(req), u = accounts.updateProfile(old.id, req.body), banned = autoBan(u.id, findings(u, []), findings(old, []));
     if (banned) throw banError(banned);
     res.json(me(u));
   });
 
-  app.post('/api/guide', (req, res) => res.json(me(accounts.setGuide(needUser(req).id, req.body || {}))));
-  app.post('/api/picture', (req, res) => res.json(me(accounts.setPicture(needUser(req).id, (req.body || {}).image))));
+  app.post('/api/guide', (req, res) => res.json(me(accounts.setGuide(needUser(req).id, req.body))));
+  app.post('/api/picture', (req, res) => res.json(me(accounts.setPicture(needUser(req).id, req.body.image))));
   // Only the director sees their own picture. The address changes with every new one.
   app.get('/api/picture', (req, res) => {
     const u = needUser(req);
@@ -212,7 +210,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   // A director's team roster. Only they can see it. Adding athletes to a meet is a separate step.
   const needRoster = req => { const u = needUser(req); if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403); return u; };
   const rosterRoute = (path, change) => app.post('/api/roster' + path, (req, res) => {
-    const u = needRoster(req), athletes = change(storage.roster(u.id), req.body || {});
+    const u = needRoster(req), athletes = change(storage.roster(u.id), req.body);
     storage.saveRoster(u.id, athletes);
     res.json({ athletes });
   });
@@ -221,16 +219,16 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   rosterRoute('/edit', (list, b) => editOnRoster(list, b.id, b.athlete));
   rosterRoute('/remove', (list, b) => (b.all === true ? [] : list.filter(a => a.id !== b.id)));
 
-  app.post('/api/my-list', (req, res) => res.json(me(accounts.shareList(needUser(req).id, (req.body || {}).on === true))));
+  app.post('/api/my-list', (req, res) => res.json(me(accounts.shareList(needUser(req).id, req.body.on === true))));
   app.post('/api/account/password', async (req, res) => {
-    const u = needUser(req), b = req.body || {};
-    signInTries.check(ip(req)); signInTries.count(ip(req));
+    const u = needUser(req), b = req.body;
+    signInTries.use(ip(req));
     await accounts.checkPassword(u, b.old);
     signedIn(res, await accounts.changePassword(u.id, b.password)); // other devices are signed out
   });
   app.post('/api/account/delete', async (req, res) => {
-    const u = needUser(req), b = req.body || {};
-    signInTries.check(ip(req)); signInTries.count(ip(req));
+    const u = needUser(req), b = req.body;
+    signInTries.use(ip(req));
     await accounts.checkPassword(u, b.password);
     if (b.meets !== 'keep' && b.meets !== 'delete') throw new OpError('Choose what happens to your meets.');
     for (const [id, rec] of [...meets]) {
@@ -245,10 +243,10 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   const needAdmin = req => { const u = needUser(req); if (!u.admin) throw new OpError('Only a site admin can do that.', 403); return u; };
   const log = (admin, what, { user: id, meet } = {}) => storage.addLog({ by: admin.id, what, ...(id && { user: id }), ...(meet && { meet: { id: meet.id, name: meet.name } }) });
   const adminView = () => {
-    const names = new Map(accounts.storage.users().map(u => [u.id, u.name])), nameOf = id => (id === 'auto' ? 'The spam check' : id ? names.get(id) || 'a deleted account' : null);
+    const names = new Map(storage.users().map(u => [u.id, u.name])), nameOf = id => (id === 'auto' ? 'The spam check' : id ? names.get(id) || 'a deleted account' : null);
     const recs = [...meets.values()].sort((a, b) => b.createdAt - a.createdAt);
     return {
-      users: accounts.storage.users().map(u => ({
+      users: storage.users().map(u => ({
         id: u.id, name: u.name, email: u.email, school: u.school, city: u.city, state: u.state, createdAt: u.createdAt,
         admin: !!u.admin, banned: u.banned || null, unverified: !!u.unverified, schoolEmail: isSchool(u),
         ...(u.bannedWhy && { why: u.bannedWhy.map(f => f.text) }), ...(u.appeal && { appeal: u.appeal }), meets: recs.filter(r => r.ownerId === u.id).length,
@@ -264,24 +262,24 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   };
   app.get('/api/admin', (req, res) => { needAdmin(req); res.json(adminView()); });
   app.post('/api/admin/ban', (req, res) => {
-    const admin = needAdmin(req), { user: id, on } = req.body || {};
+    const admin = needAdmin(req), { user: id, on } = req.body;
     if (typeof on !== 'boolean') throw new OpError('Choose ban or unban.');
     // Unbanning settles what was found, so the same thing doesn't ban them again.
     if (!on) accounts.setReviewed(id, findings(accounts.byId(id), meetsOf(id)).concat(accounts.byId(id).bannedWhy || []).map(f => f.key));
     accounts.ban(id, on);
     // They know their meets' codes, so those stop working too.
-    if (on) for (const rec of [...meets.values()]) if (rec.ownerId === id) commit({ ...rec, code: newCode() });
+    if (on) for (const rec of meetsOf(id)) commit({ ...rec, code: newCode() });
     log(admin, on ? 'ban' : 'unban', { user: id });
     res.json(adminView());
   });
   app.post('/api/admin/decline-appeal', (req, res) => {
-    const admin = needAdmin(req), { user: id } = req.body || {};
+    const admin = needAdmin(req), { user: id } = req.body;
     accounts.declineAppeal(id);
     log(admin, 'decline-appeal', { user: id });
     res.json(adminView());
   });
   app.post('/api/admin/trusted', (req, res) => {
-    const admin = needAdmin(req), { domain, on } = req.body || {}, d = String(domain || '').trim().toLowerCase().replace(/^.*@/, '');
+    const admin = needAdmin(req), { domain, on } = req.body, d = String(domain || '').trim().toLowerCase().replace(/^.*@/, '');
     if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d) || d.length > 100) throw new OpError('Type a domain like myschool.org.');
     if (on && ANYONE.has(d)) throw new OpError('Anyone can get an address there, so it can’t be trusted.');
     const list = storage.trusted().filter(x => x !== d);
@@ -291,14 +289,14 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     res.json(adminView());
   });
   app.post('/api/admin/approve', (req, res) => {
-    const admin = needAdmin(req), { user: id } = req.body || {};
+    const admin = needAdmin(req), { user: id } = req.body;
     accounts.approve(id);
     log(admin, 'approve', { user: id });
     res.json(adminView());
   });
   // "Looks fine": only what the admin was shown is settled, so anything found since then still comes up.
   app.post('/api/admin/reviewed', (req, res) => {
-    const admin = needAdmin(req), { user: id, keys } = req.body || {};
+    const admin = needAdmin(req), { user: id, keys } = req.body;
     accounts.byId(id);
     const known = (toReview().find(x => x.id === id) || { why: [] }).why.map(f => f.key);
     accounts.setReviewed(id, known.filter(k => Array.isArray(keys) && keys.includes(k)));
@@ -306,13 +304,13 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     res.json(adminView());
   });
   app.post('/api/admin/reset-password', async (req, res) => {
-    const admin = needAdmin(req), { user: id } = req.body || {};
+    const admin = needAdmin(req), { user: id } = req.body;
     const password = await accounts.resetPassword(id);
     log(admin, 'reset-password', { user: id });
     res.json({ ...adminView(), password });
   });
   app.post('/api/admin/give-meet', (req, res) => {
-    const admin = needAdmin(req), { user: id, meet } = req.body || {};
+    const admin = needAdmin(req), { user: id, meet } = req.body;
     const rec = find(meet), to = accounts.byId(id);
     if (to.banned) throw new OpError('That director is banned. Unban them first.');
     if (to.unverified) throw new OpError('That director hasn’t confirmed their email yet.');
@@ -322,7 +320,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     res.json(adminView());
   });
   app.post('/api/admin/delete-meet', (req, res) => {
-    const admin = needAdmin(req), id = (req.body || {}).meet, { meet } = find(id).state;
+    const admin = needAdmin(req), id = req.body.meet, { meet } = find(id).state;
     eraseMeet(id);
     log(admin, 'delete-meet', { meet });
     res.json(adminView());
@@ -337,21 +335,21 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   // ── Meets: reading is open to everyone and never includes a code ──
   app.get('/api/meets', (req, res) => {
     // New meets of automatically banned accounts aren't listed, so spam never shows. Ones with marks stay.
-    const off = new Set(accounts.storage.users().filter(u => u.banned && u.bannedWhy).map(u => u.id));
+    const off = new Set(storage.users().filter(u => u.banned && u.bannedWhy).map(u => u.id));
     res.json([...meets.values()].filter(r => !off.has(r.ownerId) || hasMarks(r.state)).sort((a, b) => a.createdAt - b.createdAt).map(r => summarize(r.state)));
   });
   // A list a director chose to share. Shows their school, never their own name.
   app.get('/api/lists/:id', (req, res) => {
     const u = accounts.listOwner(req.params.id);
     if (!u) throw new OpError('This list is no longer shared.', 404);
-    res.json({ school: u.school, meets: [...meets.values()].filter(r => r.ownerId === u.id).map(r => r.state.meet.id) });
+    res.json({ school: u.school, meets: meetsOf(u.id).map(r => r.state.meet.id) });
   });
   app.get('/api/meets/:id', (req, res) => res.json(find(req.params.id).state));
 
   app.post('/api/meets', (req, res) => {
-    const u = needUser(req), b = req.body || {};
+    const u = needUser(req), b = req.body;
     if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403);
-    if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
+    if (meetsOf(u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
     if (!demo && !meetsLeft(u)) throw new OpError(`You’ve created ${MEETS_A_DAY} meets today, which is the limit. You can create more after midnight Pacific time.`, 429);
     const from = b.copyFrom == null ? null : find(b.copyFrom);
     if (from && from.ownerId !== u.id) throw new OpError('You can only copy your own meets.', 403);
@@ -376,7 +374,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
   // An official enters a code; the answer is the meet it opens and this device's key to it.
   app.post('/api/unlock', (req, res) => {
     codeTries.check(ip(req));
-    const code = String((req.body || {}).code || '').toUpperCase();
+    const code = String(req.body.code || '').toUpperCase();
     const rec = [...meets.values()].find(r => r.code === code);
     if (!rec) { codeTries.count(ip(req)); throw new OpError('That code doesn’t match any meet', 404); }
     res.json({ id: rec.state.meet.id, code: rec.code, token: accounts.meetToken(rec) });
@@ -385,7 +383,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
 
   // ── Meets: changes need the meet's key or its director's sign-in ──
   app.post('/api/meets/:id/op', (req, res) => {
-    const rec = find(req.params.id), { id, op } = req.body || {};
+    const rec = find(req.params.id), { id, op } = req.body;
     // A site admin may protect names on any meet, and nothing else without its code.
     const u = user(req), names = !!op && OWNER_OPS.has(op.name), admin = names && u && u.admin && !owns(req, rec) ? u : null;
     if (!admin) needScorer(req, rec);

@@ -9,11 +9,12 @@
 <link rel="preload" href="./fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script src="./theme.js"></script>
 <script type="module" src="./js/create-meet.js"></script>
+<link rel="stylesheet" href="./css/app.css">
 <link rel="stylesheet" href="./css/create-meet.css">
 <link rel="stylesheet" href="./css/site.css">
 </head>
 <body>
-<main class="wrap-narrow" data-screen-label="Create a meet">
+<main class="wrap-narrow">
   <div class="page-bar">
     <a class="back-link" href="scoring.html">← Back to scoring</a>
     <span class="slot-row"><span data-director-slot></span><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark mode">Dark</button></span>
@@ -41,7 +42,7 @@
     </div>
   </section>
 
-  <section class="director" id="cm-main" hidden aria-labelledby="director-title" data-screen-label="Create a meet">
+  <section class="director" id="cm-main" hidden aria-labelledby="director-title">
     <div class="director-head">
       <div class="director-k">Step 1 of 2</div>
       <h2 class="director-t" id="director-title">Meet details</h2>

@@ -55,12 +55,12 @@ export function shortName(name) {
   while (i > 1 && PARTICLES.has(parts[i - 1].toLowerCase())) i--;
   return i < 1 ? initial : [initial, ...parts.slice(i)].join(' ');
 }
-export const HIDDEN_NAME = 'Athlete hidden';
+const HIDDEN_NAME = 'Athlete hidden';
 // Changes that cannot be undone: only the meet's director or a site admin may make them.
 export const OWNER_OPS = new Set(['useInitials', 'hideAthlete']);
 
 // 3 + 3 events: attempts 1–3 are on each flight, attempts 4–6 on the event (ev.finals.marks).
-export const PRELIMS = 3;
+const PRELIMS = 3;
 
 export function blankMeet(id, { name, venue, date, dateISO, initials, ...where } = {}) {
   return {
