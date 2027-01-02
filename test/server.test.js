@@ -293,8 +293,8 @@ test('spam check: points out odd accounts, leaves real names alone', () => {
   assert.deepEqual(keys({ signUp: { trap: true, nearby: 4 } }), ['trap', 'network']);
   assert.deepEqual(keys({ signUp: { nearby: 3 } }), []);
   const meet = (id, name, createdAt) => ({ createdAt, state: { meet: { id, name, venue: 'Track' }, events: [] } });
-  assert.deepEqual(keys({}, Array.from({ length: 8 }, (_, i) => meet('m' + i, 'Meet', i))), ['many']);
-  assert.deepEqual(keys({}, Array.from({ length: 8 }, (_, i) => meet('m' + i, 'Meet', i * 864e5))), []);
+  assert.deepEqual(keys({}, Array.from({ length: 12 }, (_, i) => meet('m' + i, 'Meet', i))), ['many']);
+  assert.deepEqual(keys({}, Array.from({ length: 12 }, (_, i) => meet('m' + i, 'Meet', i * 864e5))), []);
   assert.deepEqual(keys({}, [meet('m1', 'Buy at shop.xyz', 1)]), ['meet']);
 });
 
@@ -377,21 +377,21 @@ test('the demo never bans anyone', async () => {
   const a = await start(undefined, { demo: true }), { email, password } = (await a.call('/me')).body.demo;
   const who = { cookie: (await a.call('/signin', { email, password })).cookie };
   assert.equal((await a.op('demo', 'updateMeet', { name: 'Casino at www.spam.test', venue: 'x', date: '' }, who)).status, 200);
-  for (let i = 0; i < 9; i++) assert.equal((await a.call('/meets', MEET, who)).status, 200);
+  for (let i = 0; i < 13; i++) assert.equal((await a.call('/meets', MEET, who)).status, 200);
   assert.ok((await a.call('/me', undefined, who)).body.user);
   await a.stop();
 });
 
-test('limits: the fourth account from a network and the eighth meet in a day; school emails are only flagged', async () => {
+test('limits: the fourth account from a network and the twelfth meet in a day; school emails are only flagged', async () => {
   const { a, find, admin, act } = await withBoss(), join = async (email, more) => a.call('/signup', coach(email, more));
   for (const e of ['s1@musd.org', 's2@musd.org', 's3@musd.org']) assert.equal((await join(e)).status, 200); // a staff joining together
   const two = await join('two@example.com');
   assert.deepEqual([two.status, (await join('three@example.com')).status, (await join('four@example.com')).status], [200, 200, 403]);
   assert.ok(!fs.readFileSync(path.join(a.dataDir, 'users.json'), 'utf8').includes('127.0.0.1'));
-  const make = async who => { const out = []; for (let i = 0; i < 8; i++) out.push((await a.call('/meets', MEET, { cookie: who.cookie })).status); return out.join(); };
-  assert.equal(await make(two), '200,200,200,200,200,200,200,403');
+  const make = async who => { const out = []; for (let i = 0; i < 12; i++) out.push((await a.call('/meets', MEET, { cookie: who.cookie })).status); return out.join(); };
+  assert.equal(await make(two), '200,'.repeat(11) + '403');
   const school = await join('coach@musd.org', { website: 'x' });
-  assert.equal(await make(school), '200,200,200,200,200,200,200,200');
+  assert.equal(await make(school), '200,'.repeat(11) + '200');
   const { id, schoolEmail: known } = await find('coach@musd.org');
   assert.ok(known);
   const found = (await admin()).review.find(x => x.id === id).why.map(f => f.key);

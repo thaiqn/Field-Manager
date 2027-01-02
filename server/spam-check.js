@@ -7,7 +7,7 @@ const WORDS = /\b(?:casinos?|crypto|bitcoin|forex|viagra|cialis|porn|escorts?|on
 const THROWAWAY = new Set(['mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'guerrillamail.org', 'sharklasers.com', 'grr.la', '10minutemail.com', '10minutemail.net', 'tempmail.com', 'temp-mail.org', 'temp-mail.io', 'tempmail.net', 'tempmailo.com', 'tempail.com', 'tempr.email', 'tmpmail.org', 'tmpmail.net', '1secmail.com', '1secmail.net', '1secmail.org', 'yopmail.com', 'yopmail.net', 'yopmail.fr', 'trashmail.com', 'trash-mail.com', 'getnada.com', 'dispostable.com', 'maildrop.cc', 'throwawaymail.com', 'fakeinbox.com', 'moakt.com', 'mintemail.com', 'mohmal.com', 'emailondeck.com', 'burnermail.io', 'mailnesia.com', 'mailcatch.com', 'discard.email', 'spamgourmet.com', 'inboxkitten.com', 'mytemp.email']);
 const DAY = 864e5;
 export const SAME_NETWORK = 4; // accounts from one network in a day. A school's coaches can share one, so a few are fine.
-const MANY_MEETS = 8; // in a day
+const MANY_MEETS = 12; // in a day
 
 const quote = t => '“' + (t.length > 60 ? t.slice(0, 57) + '…' : t) + '”';
 const spammy = t => (LINK.test(t) ? 'a link' : WORDS.test(t) ? 'a word often used in spam' : null);
