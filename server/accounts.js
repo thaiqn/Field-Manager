@@ -129,7 +129,7 @@ export class Accounts {
   ban(id, on, why) {
     const u = this.byId(id);
     if (u.admin) throw new OpError('Site admins can’t be banned.', 403);
-    if (!on) return this.patch(id, { banned: null, bannedWhy: undefined, appeal: undefined });
+    if (!on) return this.patch(id, { banned: null, bannedWhy: undefined, appeal: undefined, made: u.made && { ...u.made, hits: 0 } });
     return u.banned ? u : this.patch(id, { banned: Date.now(), bannedWhy: why, appeal: undefined });
   }
   appeal(id, text) {

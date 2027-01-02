@@ -180,7 +180,7 @@ export const store = {
   lock(id) { setKey(id, null); emit(); },
   async createMeet(m) {
     const made = await api('/meets', m);
-    auth.setOwned(made.id, made.code);
+    auth.setOwned(made.id, made.code); auth.setMeetsLeft(made.meetsLeft);
     return made;
   },
   async deleteMeet(id) {

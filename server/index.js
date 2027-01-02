@@ -13,7 +13,7 @@ import { newMeetCode } from './codes.js';
 import { Mailer } from './mail.js';
 import { Accounts, publicUser } from './accounts.js';
 import { createDemoSite } from './demo-site.js';
-import { findings, meetFindings, schoolEmail } from './spam-check.js';
+import { findings, meetFindings, schoolEmail, meetsLeft, countMeet, MEETS_A_DAY, LIMIT_DAYS } from './spam-check.js';
 import { Captcha } from './captcha.js';
 import { addDemo, DEMO_LOGIN, freshDemo } from './demo.js';
 
@@ -120,6 +120,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     user: publicUser(u) || null,
     owned: u ? [...meets.values()].filter(r => r.ownerId === u.id).map(r => ({ id: r.state.meet.id, code: r.code })) : [],
     demo: demo ? { ...DEMO_LOGIN, ...(demoId && { id: demoId }) } : null, // id: lets a second phone join this visitor's copy
+    ...(u && !demo && { limit: { left: meetsLeft(u), perDay: MEETS_A_DAY, days: LIMIT_DAYS } }), // new meets today
     mail: mailer.on, // confirmation emails and "Forgot password?" are on
     ...(u && u.admin && { review: toReview().length + appeals().length }),
   });
@@ -338,6 +339,7 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     const u = needUser(req), b = req.body || {};
     if (u.unverified) throw new OpError('Confirm your email first. The link is in the email we sent you.', 403);
     if ([...meets.values()].filter(r => r.ownerId === u.id).length >= MAX_MEETS_PER_DIRECTOR) throw new OpError('This account has too many meets. Delete one first.');
+    if (!demo && !meetsLeft(u)) throw new OpError(`You’ve created ${MEETS_A_DAY} meets today, which is the limit. You can create more after midnight Pacific time.`, 429);
     const from = b.copyFrom == null ? null : find(b.copyFrom);
     if (from && from.ownerId !== u.id) throw new OpError('You can only copy your own meets.', 403);
     if (from) b.events = [];
@@ -352,9 +354,10 @@ export async function createServer({ dataDir, demo = false, demoId, temporary = 
     const rec = { code: newCode(), ownerId: u.id, createdAt: Date.now(), state, done: [] };
     const before = findings(u, meetsOf(u.id));
     commit(rec);
-    const banned = autoBan(u.id, findings(u, meetsOf(u.id)), before);
+    const now = accounts.patch(u.id, { made: countMeet(u) });
+    const banned = autoBan(u.id, findings(now, meetsOf(u.id)), before);
     if (banned) throw banError(banned);
-    res.json({ id, code: rec.code });
+    res.json({ id, code: rec.code, meetsLeft: demo ? null : meetsLeft(now) });
   });
 
   // An official enters a code; the answer is the meet it opens and this device's key to it.

@@ -5,9 +5,19 @@ const LINK = /https?:|www\.|\b(?:t\.me|bit\.ly|wa\.me)\b|\b[a-z0-9-]+\.(?:com|ne
 const WORDS = /\b(?:casinos?|crypto|bitcoin|forex|viagra|cialis|porn|escorts?|onlyfans|whatsapp|telegram|sportsbook|sports betting|payday|backlinks?|seo services?|free money)\b/i;
 // Well-known addresses that stop working after a few minutes. New ones appear all the time, so this can't catch them all.
 const THROWAWAY = new Set(['mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'guerrillamail.org', 'sharklasers.com', 'grr.la', '10minutemail.com', '10minutemail.net', 'tempmail.com', 'temp-mail.org', 'temp-mail.io', 'tempmail.net', 'tempmailo.com', 'tempail.com', 'tempr.email', 'tmpmail.org', 'tmpmail.net', '1secmail.com', '1secmail.net', '1secmail.org', 'yopmail.com', 'yopmail.net', 'yopmail.fr', 'trashmail.com', 'trash-mail.com', 'getnada.com', 'dispostable.com', 'maildrop.cc', 'throwawaymail.com', 'fakeinbox.com', 'moakt.com', 'mintemail.com', 'mohmal.com', 'emailondeck.com', 'burnermail.io', 'mailnesia.com', 'mailcatch.com', 'discard.email', 'spamgourmet.com', 'inboxkitten.com', 'mytemp.email']);
-const DAY = 864e5;
 export const SAME_NETWORK = 4; // accounts from one network in a day. A school's coaches can share one, so a few are fine.
-const MANY_MEETS = 12; // in a day
+export const MEETS_A_DAY = 12; // after this, creating meets is paused until the next day
+export const LIMIT_DAYS = 4;   // reaching that limit this many days in a row is treated as spam
+
+// Meets a director created: { day, n: that day's count, hits: days in a row at the limit, lastHit }. Kept apart from the
+// meets, so deleting one doesn't give a turn back. Days change at midnight Pacific time.
+export const today = (at = Date.now()) => new Date(at).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+const dayBefore = day => new Date(Date.parse(day + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+export const meetsLeft = (u, day = today()) => (u.made && u.made.day === day ? Math.max(0, MEETS_A_DAY - u.made.n) : MEETS_A_DAY);
+export function countMeet(u, day = today()) {
+  const old = u.made || {}, made = { ...old, day, n: old.day === day ? old.n + 1 : 1 };
+  return made.n === MEETS_A_DAY ? { ...made, hits: old.lastHit === dayBefore(day) ? (old.hits || 0) + 1 : 1, lastHit: day } : made;
+}
 
 const quote = t => '“' + (t.length > 60 ? t.slice(0, 57) + '…' : t) + '”';
 const spammy = t => (LINK.test(t) ? 'a link' : WORDS.test(t) ? 'a word often used in spam' : null);
@@ -47,8 +57,7 @@ export function findings(u, meets) {
   if (/\d{3}/.test(u.name)) add('digits:' + u.name, `The name has a long number in it: ${quote(u.name)}.`, true);
   if (u.name.toLowerCase() === (u.school || '').toLowerCase()) add('same:' + u.name, 'The name and the school are the same.', true);
 
-  const times = meets.map(r => r.createdAt).sort((a, b) => a - b);
-  const most = Math.max(0, ...times.map((t, i) => times.filter((x, k) => k >= i && x - t < DAY).length));
-  if (most >= MANY_MEETS) add('many:' + Math.floor(most / MANY_MEETS), `Created ${most} meets within a day.`);
+  const { hits = 0, lastHit } = u.made || {};
+  if (hits >= LIMIT_DAYS) add('limit:' + lastHit, `Reached the limit of ${MEETS_A_DAY} new meets ${hits} days in a row.`);
   return out.concat(meets.flatMap(r => meetFindings(r.state)));
 }

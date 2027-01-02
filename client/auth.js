@@ -8,6 +8,7 @@ const adopt = next => { me = next; listeners.forEach(fn => fn()); if (me.demo &&
 // A banned account gets a page of its own instead of an error.
 const orBanned = p => p.catch(x => { if (!x.banned) throw x; return { ...me, user: null, owned: [], banned: x.banned }; });
 
+export const limitText = l => `You’ve created ${l.perDay} meets today, which is the most in one day. You can create more after midnight Pacific time. Your other meets work as usual. Reaching the limit ${l.days} days in a row turns the account off, unless it uses a school or district email.`;
 export const shownName = user => user.displayName || user.name;
 export const pictureOf = user => (user.picture ? 'api/picture?v=' + user.picture : null);
 
@@ -16,6 +17,8 @@ export const auth = {
   currentUser: () => me.user,
   owned: () => me.owned, // [{ id, code }]
   setOwned(id, code) { me = { ...me, owned: me.owned.filter(m => m.id !== id).concat(code ? { id, code } : []) }; listeners.forEach(fn => fn()); },
+  meetLimit: () => me.limit || null, // { left, perDay, days }: how many new meets are left today. null on the demo
+  setMeetsLeft(left) { if (me.limit && left != null) adopt({ ...me, limit: { ...me.limit, left } }); },
   banned: () => me.banned || null, // { auto, appeal: 'open' | 'sent' | 'declined' }
   appeal: async text => adopt(await api('/appeal', { text })),
   demoLogin: () => me.demo,

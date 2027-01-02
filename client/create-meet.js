@@ -1,6 +1,6 @@
 // create-meet.js: the Create a meet form. Needs a signed-in director.
 import './home.js';
-import { auth } from './auth.js';
+import { auth, limitText } from './auth.js';
 import { ls } from './api.js';
 import { store } from './store.js';
 import { suggestions } from './places.js';
@@ -66,6 +66,12 @@ const gate = () => {
   const user = auth.currentUser();
   const waiting = !!user && !!user.unverified;
   $('cm-main').hidden = !user || waiting; $('cm-gate').hidden = !!user; $('cm-wait').hidden = !waiting;
+  const limit = auth.meetLimit(), full = !!limit && !limit.left;
+  $('cm-limit').hidden = !limit || full; $('cm-full').hidden = !full || !done.hidden; form.hidden = full || !done.hidden;
+  if (limit) {
+    $('cm-limit').textContent = `You can create up to ${limit.perDay} meets a day.` + (limit.left < limit.perDay ? ` ${limit.left} left today.` : '');
+    $('cm-full-text').textContent = limitText(limit);
+  }
   fillSources(); prefill();
   if (user && user.school && !$('cm-venue').value) $('cm-venue').value = user.school;
 };
@@ -91,8 +97,8 @@ form.addEventListener('submit', async e => {
     $('done-name').textContent = name;
     $('done-meta').textContent = [[venue, date].filter(Boolean).join('  |  '), events.length + (events.length === 1 ? ' event' : ' events')].filter(Boolean).join(' · ');
     $('done-code').textContent = made.code;
-    form.hidden = true; done.hidden = false; $('done-setup').focus();
-  } catch (x) { if (x.banned) { location.href = 'director.html'; return; } err.textContent = x.message; }
+    form.hidden = true; done.hidden = false; $('cm-limit').hidden = $('cm-full').hidden = true; $('done-setup').focus();
+  } catch (x) { if (x.banned) { location.href = 'director.html'; return; } err.textContent = x.message; if (x.status === 429) auth.load().catch(() => {}); }
   submit.disabled = false;
 });
 $('create-another').addEventListener('click', () => { form.reset(); done.hidden = true; form.hidden = false; history.replaceState(null, '', location.pathname); pickSource(); gate(); $('cm-name').focus(); });

@@ -286,3 +286,5 @@
 .ad-appeal { margin: 8px 0; padding: 10px 14px; border-left: 3px solid var(--sb-ink); font-size: 15px; line-height: 1.5; color: var(--sb-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ad-trust { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; } .ad-trust .form-field { flex: 1 1 220px; margin: 0; }
 .ad-domains { list-style: none; margin: 0; padding: 0; } .ad-domains li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--sb-border); font-size: 15px; color: var(--sb-ink); overflow-wrap: anywhere; }
+
+.cm-limit { margin: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--sb-ink); } .cm-full-t { margin: 0 0 8px; font-size: 18px; color: var(--sb-ink); } #cm-full .director-d { margin-bottom: 16px; }

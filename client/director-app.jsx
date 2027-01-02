@@ -1,7 +1,7 @@
 // director-app.jsx — Meet directors: sign in or create an account, see your meets, edit your profile.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { auth, shownName } from './auth.js';
+import { auth, shownName, limitText } from './auth.js';
 import { ls } from './api.js';
 import { store as S, boot } from './store.js';
 import { eventStatus } from '../shared/flights.js';
@@ -197,7 +197,7 @@ function Banned({ info }) {
     <section className="dir-card" aria-labelledby="dir-banned">
       <h2 className="dir-h" id="dir-banned">This account has been turned off</h2>
       <p className="dir-text">{info.auto
-        ? 'Our automatic spam check turned it off. It looks for things like links in names, throwaway email addresses, or many accounts or meets made in one day. It can be wrong.'
+        ? 'Our automatic spam check turned it off. It looks for things like links in names, throwaway email addresses, many accounts made in one day, or reaching the daily meet limit several days in a row. It can be wrong.'
         : 'The person who runs this site turned it off.'} You can’t create or manage meets while it’s off.</p>
       {info.appeal === 'sent' && <p className="dir-text" role="status"><strong>Your appeal was sent.</strong> A person will read it. Sign in here again later to see the answer. If it’s approved, your page opens as usual.</p>}
       {info.appeal === 'declined' && <p className="dir-text"><strong>Your appeal was reviewed, and the account stays off.</strong></p>}
@@ -222,14 +222,16 @@ function meetStatus(ms) {
 function Meets({ user }) {
   useMeetState(); // re-render when the list changes
   const mine = S.listMeets().filter(ms => S.isOwner(ms.meet.id)).reverse();
+  const limit = auth.meetLimit(), full = !!limit && !limit.left;
   const go = (id, page) => { S.openMeet(id); location.href = page + '.html#meet=' + id; };
   return (
     <section className="dir-card" aria-labelledby="dir-meets-title">
       <div className="dir-card-head">
         <h2 className="dir-h" id="dir-meets-title">Your meets</h2>
-        {!user.unverified && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
+        {!user.unverified && !full && <a className="btn btn-primary btn-sm" href="create-meet.html">+ Create a meet</a>}
       </div>
       {user.unverified && <ConfirmEmail user={user} />}
+      {full && <p className="dir-text"><strong>You’ve reached today’s limit.</strong> {limitText(limit)}</p>}
       {!mine.length && !user.unverified && <p className="dir-empty">No meets yet. Create one to get started.</p>}
       <ul className="dir-meets">
         {mine.map(ms => {

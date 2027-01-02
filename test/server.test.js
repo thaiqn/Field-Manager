@@ -18,7 +18,7 @@ import { eventResults, pointsFor, teamPoints, fmtPoints } from '../shared/result
 import { hasWind } from '../shared/events.js';
 import { marks as M } from '../shared/marks.js';
 import { hytek } from '../client/hytek-export.js';
-import { findings, schoolEmail } from '../server/spam-check.js';
+import { findings, schoolEmail, today, countMeet, meetsLeft } from '../server/spam-check.js';
 import { parseSeed, parseTable, guessColumns, listEvents, matchEvent, readRoster } from '../shared/roster.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fel-'));
@@ -293,8 +293,7 @@ test('spam check: points out odd accounts, leaves real names alone', () => {
   assert.deepEqual(keys({ signUp: { trap: true, nearby: 4 } }), ['trap', 'network']);
   assert.deepEqual(keys({ signUp: { nearby: 3 } }), []);
   const meet = (id, name, createdAt) => ({ createdAt, state: { meet: { id, name, venue: 'Track' }, events: [] } });
-  assert.deepEqual(keys({}, Array.from({ length: 12 }, (_, i) => meet('m' + i, 'Meet', i))), ['many']);
-  assert.deepEqual(keys({}, Array.from({ length: 12 }, (_, i) => meet('m' + i, 'Meet', i * 864e5))), []);
+  assert.deepEqual([keys({ made: { hits: 3 } }), keys({ made: { hits: 4, lastHit: 'x' } })], [[], ['limit']]);
   assert.deepEqual(keys({}, [meet('m1', 'Buy at shop.xyz', 1)]), ['meet']);
 });
 
@@ -373,6 +372,45 @@ test('meets: links ban the director who typed them, not one whose officials did;
   await a.stop();
 });
 
+test('meets are counted by Pacific day, and days in a row at the limit add up', () => {
+  assert.equal(today(Date.UTC(2027, 0, 2, 7, 59)), '2027-01-01'); assert.equal(today(Date.UTC(2027, 0, 2, 8)), '2027-01-02');
+  const u = {}, go = (day, n) => { while (n--) u.made = countMeet(u, day); return u.made.hits || 0; };
+  assert.deepEqual([go('2026-12-30', 12), go('2026-12-31', 12), go('2027-01-01', 11), go('2027-01-01', 1)], [1, 2, 2, 3]);
+  assert.equal(meetsLeft(u, '2027-01-01'), 0); assert.equal(meetsLeft(u, '2027-01-02'), 12);
+  assert.equal(go('2027-01-02', 3), 3); // a day under the limit
+  assert.equal(go('2027-01-03', 12), 1); // starts over
+});
+
+test('12 meets a day: then creating is paused, and the fourth day in a row bans', async () => {
+  const { a, find, admin, act } = await withBoss(), file = path.join(a.dataDir, 'users.json');
+  const who = { cookie: (await a.call('/signup', coach('d@example.com'))).cookie }, school = { cookie: (await a.call('/signup', coach('d@musd.org'))).cookie };
+  const make = (h = who) => a.call('/meets', MEET, h), left = async () => (await a.call('/me', undefined, who)).body.limit.left;
+  // As if it were later: moves the count back, and sets how many days in a row came before.
+  const set = (email, made) => fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(u => (u.email === email ? { ...u, made } : u))));
+  assert.equal(await left(), 12);
+  const first = await make();
+  assert.deepEqual([first.body.meetsLeft, await left()], [11, 11]);
+  await a.call(`/meets/${first.body.id}/delete`, {}, who);
+  assert.equal(await left(), 11); // deleting doesn't give one back
+  const day = today(), before = new Date(Date.parse(day + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), near = hits => ({ day, n: 11, hits, lastHit: before });
+  set('d@example.com', near(2));
+  assert.equal((await make()).status, 200);
+  const over = await make();
+  assert.equal(over.status, 429); assert.match(over.body.error, /midnight Pacific/);
+  const d = await find('d@example.com');
+  assert.ok(!d.banned && (await admin()).review.length === 0); // only paused
+  set('d@example.com', near(3));
+  assert.equal((await make()).body.banned.auto, true);
+  await act('ban', { user: d.id, on: false });
+  set('d@example.com', { ...near(0) });
+  assert.equal((await make()).status, 200); // the days start over after an unban
+  set('d@musd.org', near(3));
+  assert.equal((await make(school)).status, 200); // flagged only, and still limited
+  assert.equal((await make(school)).status, 429);
+  assert.match((await admin()).review[0].why[0].text, /4 days in a row/);
+  await a.stop();
+});
+
 test('the demo never bans anyone', async () => {
   const a = await start(undefined, { demo: true }), { email, password } = (await a.call('/me')).body.demo;
   const who = { cookie: (await a.call('/signin', { email, password })).cookie };
@@ -382,22 +420,19 @@ test('the demo never bans anyone', async () => {
   await a.stop();
 });
 
-test('limits: the fourth account from a network and the twelfth meet in a day; school emails are only flagged', async () => {
+test('limits: the fourth account from a network in a day; school emails are only flagged', async () => {
   const { a, find, admin, act } = await withBoss(), join = async (email, more) => a.call('/signup', coach(email, more));
   for (const e of ['s1@musd.org', 's2@musd.org', 's3@musd.org']) assert.equal((await join(e)).status, 200); // a staff joining together
   const two = await join('two@example.com');
   assert.deepEqual([two.status, (await join('three@example.com')).status, (await join('four@example.com')).status], [200, 200, 403]);
   assert.ok(!fs.readFileSync(path.join(a.dataDir, 'users.json'), 'utf8').includes('127.0.0.1'));
-  const make = async who => { const out = []; for (let i = 0; i < 12; i++) out.push((await a.call('/meets', MEET, { cookie: who.cookie })).status); return out.join(); };
-  assert.equal(await make(two), '200,'.repeat(11) + '403');
-  const school = await join('coach@musd.org', { website: 'x' });
-  assert.equal(await make(school), '200,'.repeat(11) + '200');
-  const { id, schoolEmail: known } = await find('coach@musd.org');
-  assert.ok(known);
-  const found = (await admin()).review.find(x => x.id === id).why.map(f => f.key);
-  assert.deepEqual(found, ['trap', 'many:1']);
-  await act('reviewed', { user: id, keys: ['trap', 'made-up'] });
-  assert.deepEqual((await admin()).review.map(x => x.why.map(f => f.key)), [['many:1']]);
+  const school = await join('coach@musd.org', { website: 'x' }), { id, schoolEmail: known } = await find('coach@musd.org');
+  assert.ok(school.status === 200 && known);
+  assert.deepEqual((await admin()).review.find(x => x.id === id).why.map(f => f.key), ['trap']);
+  await act('reviewed', { user: id, keys: ['made-up'] });
+  assert.equal((await admin()).review.length, 1);
+  await act('reviewed', { user: id, keys: ['trap'] });
+  assert.equal((await admin()).review.length, 0);
   // Admins can trust more domains, but not free email.
   assert.equal((await act('trusted', { domain: 'gmail.com', on: true })).status, 400);
   assert.deepEqual((await act('trusted', { domain: 'Coach@BCP.org', on: true })).body.trusted, ['bcp.org']);
